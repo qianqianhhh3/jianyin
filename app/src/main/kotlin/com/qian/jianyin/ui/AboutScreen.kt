@@ -221,7 +221,7 @@ fun AboutScreen(
                                     name = "谦谦TWT",
                                     role = "主要开发者",
                                     description = "miku到底是蓝的还是绿的呢",
-                                    githubUrl = "https://github.com/qianqianhhh2"
+                                    githubUrl = "https://github.com/qianqianhhh3"
                                 )
                             }
 
@@ -254,7 +254,7 @@ fun AboutScreen(
                             onClick = {
                                 val intent = Intent(
                                     Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/qianqianhhh2/jianyin")
+                                    Uri.parse("https://github.com/qianqianhhh3/jianyin")
                                 )
                                 context.startActivity(intent)
                             },

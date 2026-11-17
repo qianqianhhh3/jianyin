@@ -9,10 +9,10 @@
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/qianqianhhh2/jianyin?style=flat-square)](https://github.com/qianqianhhh2/jianyin/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/qianqianhhh2/jianyin?style=flat-square)](https://github.com/qianqianhhh2/jianyin/network/members)
+[![GitHub Stars](https://img.shields.io/github/stars/qianqianhhh3/jianyin?style=flat-square)](https://github.com/qianqianhhh3/jianyin/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/qianqianhhh3/jianyin?style=flat-square)](https://github.com/qianqianhhh3/jianyin/network/members)
 
-[下载 APK](https://github.com/qianqianhhh2/jianyin/releases) · [报告 Bug](https://github.com/qianqianhhh2/jianyin/issues) · [功能建议](https://github.com/qianqianhhh2/jianyin/issues)
+[下载 APK](https://github.com/qianqianhhh3/jianyin/releases) · [报告 Bug](https://github.com/qianqianhhh3/jianyin/issues) · [功能建议](https://github.com/qianqianhhh3/jianyin/issues)
 
 </div>
 
@@ -306,7 +306,7 @@ jianyin/
 ### 克隆项目
 
 ```bash
-git clone https://github.com/qianqianhhh2/jianyin.git
+git clone https://github.com/qianqianhhh3/jianyin.git
 cd jianyin
 ```
 
@@ -462,7 +462,7 @@ chore: 构建/工具相关
 
 - Bilibili: [独角大盗取的](https://space.bilibili.com/)
 - QQ交流群: 1082723263
-- GitHub: [@qianqianhhh2](https://github.com/qianqianhhh2)
+- GitHub: [@qianqianhhh3](https://github.com/qianqianhhh3)
 
 ## 许可证
 
@@ -535,7 +535,7 @@ chore: 构建/工具相关
 
 如有问题或建议，欢迎通过以下方式联系：
 
-- 提交 [Issue](https://github.com/qianqianhhh2/jianyin/issues)
+- 提交 [Issue](https://github.com/qianqianhhh3/jianyin/issues)
 - 加入 QQ 群: 1082723263
 - 发送邮件: [联系作者](mailto:2362813794@qq.com)
 
