@@ -31,12 +31,20 @@ fun InputStream.readBytesCompat(bufferSize: Int = 8 * 1024): ByteArray {
 }
 
 class NeteaseClient {
+    private companion object {
+        /** 账号 cookie 里没有 deviceId 时使用的稳定伪设备号，避免每次请求换设备被风控 */
+        const val SYNTHETIC_DEVICE_ID = "86D5D1A0C3F94B27"
+    }
+
     private val okHttpClient: OkHttpClient
     private val cookieStore: MutableMap<String, MutableList<Cookie>> = mutableMapOf()
     private val cookieLock = Any()
 
     @Volatile
     private var persistedCookies: Map<String, String> = emptyMap()
+
+    @Volatile
+    private var cachedUserId: Long = 0L
 
     init {
         okHttpClient = OkHttpClient.Builder()
@@ -105,6 +113,7 @@ class NeteaseClient {
             cookieStore.clear()
         }
         persistedCookies = emptyMap()
+        cachedUserId = 0L
     }
 
     private fun getCsrfCookie(): String? = synchronized(cookieLock) {
@@ -140,7 +149,8 @@ class NeteaseClient {
         params: Map<String, Any>,
         mode: CryptoMode = CryptoMode.WEAPI,
         method: String = "POST",
-        usePersistedCookies: Boolean = true
+        usePersistedCookies: Boolean = true,
+        userAgent: String? = null
     ): String {
         val requestUrl = url.toHttpUrl()
 
@@ -158,7 +168,10 @@ class NeteaseClient {
             .header("Connection", "keep-alive")
             .header("Referer", "https://music.163.com")
             .header("Host", requestUrl.host)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 10; NeriPlayer) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+            .header(
+                "User-Agent",
+                userAgent ?: "Mozilla/5.0 (Linux; Android 10; NeriPlayer) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            )
 
         if (usePersistedCookies) {
             buildPersistedCookieHeader()?.let { builder.header("Cookie", it) }
@@ -191,7 +204,12 @@ class NeteaseClient {
             else -> throw IllegalArgumentException("不支持的请求方法: $method")
         }
 
-        okHttpClient.newCall(builder.build()).execute().use { resp ->
+        return execute(builder.build())
+    }
+
+    @Throws(IOException::class)
+    private fun execute(request: Request): String {
+        okHttpClient.newCall(request).execute().use { resp ->
             val responseBody = resp.body ?: throw IOException("Empty response body")
             val encoding = resp.header("Content-Encoding")?.lowercase(Locale.getDefault())
             val bytes = when (encoding) {
@@ -218,7 +236,33 @@ class NeteaseClient {
     fun callEApi(path: String, params: Map<String, Any>, usePersistedCookies: Boolean = true): String {
         val p = if (path.startsWith("/")) path else "/$path"
         val url = "https://interface.music.163.com/eapi$p"
-        return request(url, params, CryptoMode.EAPI, "POST", usePersistedCookies)
+        // eapi 要求在载荷里带 header 与 e_r，字段与 MeloX 的匿名分支一致
+        val now = System.currentTimeMillis()
+        val loggedIn = usePersistedCookies && persistedCookies["MUSIC_U"]?.isNotBlank() == true
+        val eapiHeader = linkedMapOf<String, Any>(
+            "osver" to (persistedCookies["osver"] ?: "18.0"),
+            "deviceId" to (persistedCookies["deviceId"] ?: "0"),
+            "os" to (persistedCookies["os"] ?: "ios"),
+            "appver" to (persistedCookies["appver"] ?: "9.0.90"),
+            "versioncode" to (persistedCookies["versioncode"] ?: "140"),
+            "buildver" to (persistedCookies["buildver"] ?: (now / 1000L).toString()),
+            "resolution" to (persistedCookies["resolution"] ?: "1170x2532"),
+            "__csrf" to (persistedCookies["__csrf"] ?: ""),
+            "channel" to (persistedCookies["channel"] ?: "distribution"),
+            "requestId" to "${now}_0000"
+        )
+        if (loggedIn) {
+            persistedCookies["MUSIC_U"]?.let { eapiHeader["MUSIC_U"] = it }
+        }
+        val body = LinkedHashMap<String, Any>(params)
+        body["header"] = eapiHeader
+        body["e_r"] = false
+        val ua = if (loggedIn) {
+            "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
+        } else {
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+        }
+        return request(url, body, CryptoMode.EAPI, "POST", loggedIn, ua)
     }
 
     @Throws(IOException::class)
@@ -312,6 +356,60 @@ class NeteaseClient {
         }
     }
 
+    /**
+     * 歌单里增删歌曲（eapi `/api/v1/playlist/manipulate/tracks`，与 MeloX 同一接口）。
+     *
+     * `op=add` 添加，`op=del` 删除；`trackIds` 是 JSON 数组字符串（不是逗号分隔）。
+     * 结果码藏在 body.code 里，外层 HTTP 200 不代表写入成功，由调用方判定。
+     */
+    @Throws(IOException::class)
+    fun manipulatePlaylistTracks(playlistId: Long, songIds: List<Long>, op: String): String {
+        require(playlistId > 0L) { "Invalid playlistId: $playlistId" }
+        require(songIds.isNotEmpty()) { "songIds must not be empty" }
+        require(op == "add" || op == "del") { "Invalid op: $op" }
+        val trackIds = songIds.joinToString(separator = ",", prefix = "[", postfix = "]")
+        val params = mapOf(
+            "op" to op,
+            "pid" to playlistId.toString(),
+            "trackIds" to trackIds,
+            "imme" to "true"
+        )
+        return callEApi("/api/v1/playlist/manipulate/tracks", params, usePersistedCookies = true)
+    }
+
+    /**
+     * 「我喜欢的音乐」的全部歌曲 id（eapi `/api/song/like/get`，按 uid 取）。
+     *
+     * 这是账号收藏关系的权威来源：playlist/detail 里的「我喜欢的音乐」在部分情况下
+     * 缺歌或与 like 关系不同步，而 like/get 只返回当前 uid 自己的收藏。
+     * 单次返回整表；若服务端日后分页，按 hasMore + checkPoint 前进才继续。
+     */
+    @Throws(IOException::class)
+    fun getLikedSongIds(userId: Long): List<Long> {
+        if (userId <= 0L) throw IOException("Invalid userId: $userId")
+        val ids = LinkedHashSet<Long>()
+        var checkPoint: String? = null
+        var page = 0
+        while (true) {
+            val params = mutableMapOf<String, Any>("uid" to userId.toString())
+            checkPoint?.let { params["checkPoint"] = it }
+            val raw = callEApi("/api/song/like/get", params, usePersistedCookies = true)
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("ids")
+                ?: throw IOException("like/get rejected (code ${root.optInt("code", -1)})")
+            for (i in 0 until arr.length()) {
+                val id = arr.optLong(i, 0L)
+                if (id > 0L) ids.add(id)
+            }
+            page++
+            val hasMore = root.optInt("hasMore", -1) == 1 || root.optBoolean("hasMore", false)
+            val next = root.optString("checkPoint").takeIf { it.isNotBlank() }
+            if (!hasMore || next == null || next == checkPoint || page >= 200) break
+            checkPoint = next
+        }
+        return ids.toList()
+    }
+
     @Throws(IOException::class)
     fun getSongDetail(ids: List<Long>): String {
         require(ids.isNotEmpty()) { "ids must not be empty" }
@@ -352,6 +450,101 @@ class NeteaseClient {
         return request(url, params, CryptoMode.API, "POST", usePersistedCookies = true)
     }
 
+    /**
+     * 带登录会话头的 eapi 请求。
+     *
+     * 网易云对每日推荐这类个性化接口的风控要求与普通 eapi 不同：
+     * 1. 请求体里必须带 `header` 与 `e_r` 字段；
+     * 2. Cookie 使用 URL 编码后的 header 键值对，而不是普通 cookie 串。
+     * 普通 callEApi 只加密业务参数，服务端会按 -460 拒绝。
+     */
+    @Throws(IOException::class)
+    fun callEApiWithSessionHeader(path: String, params: Map<String, Any>): String {
+        val p = if (path.startsWith("/")) path else "/$path"
+        val url = "https://interface.music.163.com/eapi$p"
+        val timestampMillis = System.currentTimeMillis()
+        val header = buildEapiSessionHeader(timestampMillis)
+        val payload = LinkedHashMap<String, Any>(params)
+        payload["header"] = header
+        payload["e_r"] = false
+        val body = com.qian.jianyin.netease.NeteaseCrypto.eApiEncrypt("/eapi$p", payload)
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "zh-CN,zh-Hans;q=0.9")
+            .header("Cookie", encodeEapiCookieHeader(header))
+            .header("User-Agent", "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)")
+            .post(FormBody.Builder(StandardCharsets.UTF_8).add("params", body["params"] ?: "").build())
+            .build()
+        return execute(request)
+    }
+
+    private fun buildEapiSessionHeader(timestampMillis: Long): Map<String, Any> {
+        val cookies = persistedCookies
+        val header = linkedMapOf<String, Any>(
+            "osver" to (cookies["osver"] ?: "16.2"),
+            "deviceId" to (cookies["deviceId"] ?: SYNTHETIC_DEVICE_ID),
+            "os" to (cookies["os"] ?: "iPhone OS"),
+            "appver" to (cookies["appver"] ?: "9.0.90"),
+            "versioncode" to (cookies["versioncode"] ?: "140"),
+            "mobilename" to (cookies["mobilename"] ?: ""),
+            "buildver" to (cookies["buildver"] ?: (timestampMillis / 1000L).toString()),
+            "resolution" to (cookies["resolution"] ?: "1170x2532"),
+            "__csrf" to (cookies["__csrf"] ?: ""),
+            "channel" to (cookies["channel"] ?: "distribution"),
+            "requestId" to "${timestampMillis}_${java.util.concurrent.ThreadLocalRandom.current().nextInt(1000, 10000)}"
+        )
+        cookies["MUSIC_U"]?.takeIf { it.isNotBlank() }?.let { header["MUSIC_U"] = it }
+        return header
+    }
+
+    private fun encodeEapiCookieHeader(header: Map<String, Any>): String =
+        header.keys.sorted().joinToString("; ") { key ->
+            "${encodeUriComponent(key)}=${encodeUriComponent(header[key]?.toString().orEmpty())}"
+        }
+
+    private fun encodeUriComponent(value: String): String =
+        java.net.URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+            .replace("+", "%20")
+            .replace("%21", "!")
+            .replace("%27", "'")
+            .replace("%28", "(")
+            .replace("%29", ")")
+            .replace("%7E", "~")
+
+    /**
+     * 个人每日推荐。主路径为 eapi `/api/v3/discovery/recommend/songs`（与 MeloX 一致），
+     * 返回空列表时回退到老接口 `/weapi/v1/discovery/recommend/songs`。
+     */
+    @Throws(IOException::class)
+    fun getDailyRecommendSongs(limit: Int = 30): String {
+        val params = linkedMapOf<String, Any>(
+            "offset" to 0,
+            "total" to true,
+            "limit" to limit.coerceIn(1, 300)
+        )
+        val eapiBody = runCatching { callEApiWithSessionHeader("/v3/discovery/recommend/songs", params) }
+        eapiBody.getOrNull()?.takeIf { hasDailyRecommendPayload(it) }?.let { return it }
+
+        val weapiBody = runCatching { callWeApi("/v1/discovery/recommend/songs", params) }
+        weapiBody.getOrNull()?.takeIf { hasDailyRecommendPayload(it) }?.let { return it }
+
+        eapiBody.getOrNull()?.let { return it }
+        weapiBody.getOrNull()?.let { return it }
+        val cause = eapiBody.exceptionOrNull() ?: weapiBody.exceptionOrNull()
+        throw if (cause is IOException) cause else IOException(cause?.message ?: "每日推荐请求失败", cause)
+    }
+
+    private fun hasDailyRecommendPayload(raw: String): Boolean = try {
+        val root = JSONObject(raw)
+        val data = root.optJSONObject("data")
+        val count = (data?.optJSONArray("dailySongs")?.length() ?: 0) +
+            (root.optJSONArray("recommend")?.length() ?: 0)
+        count > 0
+    } catch (_: Exception) {
+        false
+    }
+
     @Throws(IOException::class)
     fun getLyricNew(songId: Long): String {
         val params = mutableMapOf<String, Any>(
@@ -387,14 +580,47 @@ class NeteaseClient {
 
     @Throws(IOException::class)
     fun getCurrentUserId(): Long {
+        cachedUserId.takeIf { it > 0L }?.let { return it }
         val raw = getCurrentUserAccount()
         val root = JSONObject(raw)
         if (root.optInt("code", -1) != 200) {
             throw IllegalStateException("获取用户信息失败: $raw")
         }
         val profile = root.optJSONObject("profile")
-        return profile?.optLong("userId")
+        val userId = profile?.optLong("userId")
             ?: throw IllegalStateException("未找到 userId: $raw")
+        cachedUserId = userId
+        return userId
+    }
+
+    /** 首页 block：雷达歌单等个性化区块都在这里下发（eapi，需登录） */
+    @Throws(IOException::class)
+    fun getHomepageBlock(refresh: Boolean = false): String =
+        callEApiWithSessionHeader("/homepage/block/page", mapOf("refresh" to refresh))
+
+    /**
+     * 在账号歌单里找「私人雷达」。
+     *
+     * 网易云的私人雷达不是一个独立接口，而是每天更新的一份系统歌单，
+     * 只在登录账号的歌单列表里出现（MeloX 同样按名称匹配）。分页拉取直到找到为止。
+     */
+    @Throws(IOException::class)
+    fun findRadarPlaylistId(userId: Long, pageSize: Int = 100, maxPages: Int = 10): Long? {
+        var offset = 0
+        repeat(maxPages) {
+            val raw = getUserPlaylists(userId, offset, pageSize)
+            val list = JSONObject(raw).optJSONArray("playlist") ?: return null
+            for (i in 0 until list.length()) {
+                val playlist = list.optJSONObject(i) ?: continue
+                if (playlist.optString("name", "").contains("雷达")) {
+                    val id = playlist.optLong("id", 0L)
+                    if (id > 0L) return id
+                }
+            }
+            if (list.length() < pageSize) return null
+            offset += pageSize
+        }
+        return null
     }
 
     @Throws(IOException::class)

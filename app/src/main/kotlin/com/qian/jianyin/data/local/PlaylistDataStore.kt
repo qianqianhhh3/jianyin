@@ -26,6 +26,14 @@ data class UserSyncedPlaylist(
 )
 
 /**
+ * 歌单增删事件的监听器，用于把本地变更同步回账号（网易云）
+ */
+interface PlaylistMutationListener {
+    fun onSongAdded(playlistId: String, song: Song)
+    fun onSongRemoved(playlistId: String, song: Song)
+}
+
+/**
  * 歌单数据存储类
  * 负责歌单数据的本地存储和管理
  */
@@ -38,8 +46,15 @@ object PlaylistDataStore {
     private val gson = Gson()
 
     // 收藏歌单的特殊ID和名称
-    private const val FAVORITES_PLAYLIST_ID = "jianyin_favorites_playlist"
+    const val FAVORITES_PLAYLIST_ID = "jianyin_favorites_playlist"
     private const val FAVORITES_PLAYLIST_NAME = "我喜欢的音乐"
+
+    /** 增删监听，注册后所有歌单的加歌/删歌都会回调（用于同步到网易云账号） */
+    @Volatile
+    var mutationListener: PlaylistMutationListener? = null
+
+    /** 是否为「我喜欢的音乐」歌单 */
+    fun isFavoritesPlaylist(playlistId: String): Boolean = playlistId == FAVORITES_PLAYLIST_ID
 
     private fun getPlaylistsDir(context: Context): File {
         val dir = File(context.filesDir, PLAYLISTS_DIR)
@@ -165,11 +180,63 @@ object PlaylistDataStore {
 
     fun isSongInFavorites(context: Context, song: Song): Boolean {
         val favorites = getFavoritesPlaylist(context)
-        return favorites.songs.any {
-            (it.id.isNotBlank() && it.id == song.id) ||
-            (it.url.isNotBlank() && it.url == song.url)
-        }
+        return favorites.songs.any { sameSong(it, song) }
     }
+
+    /**
+     * 把账号同步来的收藏歌曲并入「我喜欢的音乐」
+     * 已存在的歌曲保持原位，新歌按来源顺序插到列表最前面
+     * @return 实际新增的歌曲数量
+     */
+    fun mergeIntoSyncFavorites(context: Context, songs: List<Song>): Int {
+        if (songs.isEmpty()) return 0
+
+        val favorites = getFavoritesPlaylist(context)
+        val current = favorites.songs.toMutableList()
+
+        val known = HashSet<String>(current.size * 2 + 8)
+        current.forEach { song ->
+            if (song.id.isNotBlank()) known.add("id:${song.id}")
+            if (song.url.isNotBlank()) known.add("url:${song.url}")
+        }
+
+        var added = 0
+        // 倒序遍历 + 头插，保证合并后新歌顺序与来源一致（最新的在最上面）
+        songs.asReversed().forEach { raw ->
+            val song = if (raw.source == SongSource.NETEASE) {
+                raw.copy(source = Song.detectSource(raw))
+            } else {
+                raw
+            }
+            val idKey = if (song.id.isNotBlank()) "id:${song.id}" else null
+            val urlKey = if (song.url.isNotBlank()) "url:${song.url}" else null
+
+            if ((idKey != null && known.contains(idKey)) || (urlKey != null && known.contains(urlKey))) {
+                return@forEach
+            }
+
+            current.add(0, song)
+            idKey?.let { known.add(it) }
+            urlKey?.let { known.add(it) }
+            added++
+        }
+
+        if (added > 0) {
+            update(
+                context,
+                favorites.copy(
+                    songs = current,
+                    coverPic = if (current.isNotEmpty()) current[0].pic else favorites.coverPic
+                )
+            )
+        }
+        return added
+    }
+
+    /** 同一首歌：id 或 url 任一相同即视为重复 */
+    private fun sameSong(a: Song, b: Song): Boolean =
+        (a.id.isNotBlank() && a.id == b.id) ||
+        (a.url.isNotBlank() && a.url == b.url)
 
     fun addToFavorites(context: Context, song: Song): Boolean {
         return addSongToPlaylist(context, FAVORITES_PLAYLIST_ID, song)
@@ -213,6 +280,7 @@ object PlaylistDataStore {
                 coverPic = if (currentSongs.isNotEmpty()) currentSongs[0].pic else ""
             )
             update(context, updatedPlaylist)
+            mutationListener?.onSongRemoved(playlistId, song)
         }
         return removed
     }
@@ -242,6 +310,7 @@ object PlaylistDataStore {
             coverPic = if (currentSongs.isNotEmpty()) currentSongs[0].pic else ""
         )
         update(context, updatedPlaylist)
+        mutationListener?.onSongAdded(playlistId, songWithSource)
         return true
     }
 

@@ -2,6 +2,8 @@ package com.qian.jianyin
 
 import android.app.Application
 import android.util.Log
+import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.sync.PlaylistChangeSync
 import com.tencent.bugly.crashreport.CrashReport
 
 class JianYinApplication : Application() {
@@ -14,6 +16,9 @@ class JianYinApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         initBugly()
+        // 歌单加歌/删歌同步回网易云账号：先初始化 cookie，再注册监听
+        NeteaseApiService.init(this)
+        PlaylistChangeSync.install(this)
     }
     
     private fun initBugly() {

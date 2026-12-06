@@ -70,6 +70,7 @@ class BackupManager(private val context: Context) {
         "lyricSource" to DownloadSettingsStore.getLyricSource(context),
         "darkMode" to DownloadSettingsStore.getDarkMode(context),
         "fadeEnabled" to DownloadSettingsStore.isFadeEnabled(context),
+        "fadeCurve" to DownloadSettingsStore.getFadeCurve(context),
         "autoCacheEnabled" to DownloadSettingsStore.isAutoCacheEnabled(context),
         "defaultOpener" to DownloadSettingsStore.isDefaultMusicOpenerEnabled(context),
         "keepPlaylistOnExit" to DownloadSettingsStore.isKeepPlaylistOnExitEnabled(context),
@@ -175,6 +176,7 @@ class BackupManager(private val context: Context) {
             (settings["lyricSource"] as? Number)?.let { setLyricSource(context, it.toInt()) }
             (settings["darkMode"] as? Number)?.let { setDarkMode(context, it.toInt()) }
             (settings["fadeEnabled"] as? Boolean)?.let { setFadeEnabled(context, it) }
+            (settings["fadeCurve"] as? Number)?.let { setFadeCurve(context, it.toInt()) }
             (settings["autoCacheEnabled"] as? Boolean)?.let { setAutoCacheEnabled(context, it) }
             (settings["defaultOpener"] as? Boolean)?.let { setDefaultMusicOpenerEnabled(context, it) }
             (settings["keepPlaylistOnExit"] as? Boolean)?.let { setKeepPlaylistOnExitEnabled(context, it) }

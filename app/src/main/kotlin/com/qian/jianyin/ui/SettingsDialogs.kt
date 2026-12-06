@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,12 +64,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.qian.jianyin.ui.shapes.Md3ShapePaths
+import com.qian.jianyin.ui.shapes.PlayButtonShape
+import com.qian.jianyin.ui.shapes.ShapeMorph
 import androidx.compose.ui.unit.sp
 import com.qian.jianyin.ui.ThemeColorUtil
 import com.qian.jianyin.util.VibrationManager
@@ -268,7 +273,6 @@ fun DownloadPathDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioQualityScreen(
-    visible: Boolean,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -276,123 +280,117 @@ fun AudioQualityScreen(
     var selectedDownloadQuality by remember { mutableStateOf(DownloadSettingsStore.getDownloadQuality(context)) }
     var selectedPlayQuality by remember { mutableStateOf(DownloadSettingsStore.getPlayQuality(context)) }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = colorScheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colorScheme.background
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text("音质设置", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Column(modifier = Modifier.fillMaxSize()) {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text("音质设置", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, null)
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        DownloadSettingsStore.setDownloadQuality(context, selectedDownloadQuality)
+                        DownloadSettingsStore.setPlayQuality(context, selectedPlayQuality)
+                        onBack()
+                    }) {
+                        Text("完成", color = colorScheme.primary)
+                    }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = colorScheme.background,
+                    titleContentColor = colorScheme.onBackground,
+                    navigationIconContentColor = colorScheme.primary
+                )
+            )
+
+            HorizontalDivider(color = colorScheme.surfaceVariant.copy(alpha = 0.3f))
+
+            val qualityOptions = DownloadSettingsStore.qualityOptions
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // 下载音质分组
+                ListItem(
+                    headlineContent = {
+                        Text("下载音质", fontWeight = FontWeight.Bold, color = colorScheme.primary)
                     },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, null)
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = {
-                            DownloadSettingsStore.setDownloadQuality(context, selectedDownloadQuality)
-                            DownloadSettingsStore.setPlayQuality(context, selectedPlayQuality)
-                            onBack()
-                        }) {
-                            Text("完成", color = colorScheme.primary)
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = colorScheme.background,
-                        titleContentColor = colorScheme.onBackground,
-                        navigationIconContentColor = colorScheme.primary
-                    )
+                    supportingContent = {
+                        Text("需登录网易云账号", color = colorScheme.onSurfaceVariant)
+                    }
                 )
 
-                HorizontalDivider(color = colorScheme.surfaceVariant.copy(alpha = 0.3f))
-
-                val qualityOptions = DownloadSettingsStore.qualityOptions
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    // 下载音质分组
+                qualityOptions.forEach { quality ->
                     ListItem(
                         headlineContent = {
-                            Text("下载音质", fontWeight = FontWeight.Bold, color = colorScheme.primary)
-                        },
-                        supportingContent = {
-                            Text("需登录网易云账号", color = colorScheme.onSurfaceVariant)
-                        }
-                    )
-
-                    qualityOptions.forEach { quality ->
-                        ListItem(
-                            headlineContent = {
-                                Text(DownloadSettingsStore.netEaseQualityLabel(quality))
-                            },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = selectedDownloadQuality == quality,
-                                    onClick = null,
-                                    colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
-                                )
-                            },
-                            modifier = Modifier.clickable { selectedDownloadQuality = quality }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    // 播放音质分组
-                    ListItem(
-                        headlineContent = {
-                            Text("播放音质", fontWeight = FontWeight.Bold, color = colorScheme.primary)
-                        }
-                    )
-
-                    qualityOptions.forEach { quality ->
-                        ListItem(
-                            headlineContent = {
-                                Text(DownloadSettingsStore.netEaseQualityLabel(quality))
-                            },
-                            leadingContent = {
-                                RadioButton(
-                                    selected = selectedPlayQuality == quality,
-                                    onClick = null,
-                                    colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
-                                )
-                            },
-                            modifier = Modifier.clickable { selectedPlayQuality = quality }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                "高音质需登录网易云账号，部分歌曲可能因版权或会员限制而降级",
-                                fontSize = 13.sp,
-                                color = colorScheme.onSurfaceVariant
-                            )
+                            Text(DownloadSettingsStore.netEaseQualityLabel(quality))
                         },
                         leadingContent = {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
+                            RadioButton(
+                                selected = selectedDownloadQuality == quality,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
                             )
-                        }
+                        },
+                        modifier = Modifier.clickable { selectedDownloadQuality = quality }
                     )
-
-                    Spacer(Modifier.navigationBarsPadding().height(160.dp))
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                // 播放音质分组
+                ListItem(
+                    headlineContent = {
+                        Text("播放音质", fontWeight = FontWeight.Bold, color = colorScheme.primary)
+                    }
+                )
+
+                qualityOptions.forEach { quality ->
+                    ListItem(
+                        headlineContent = {
+                            Text(DownloadSettingsStore.netEaseQualityLabel(quality))
+                        },
+                        leadingContent = {
+                            RadioButton(
+                                selected = selectedPlayQuality == quality,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
+                            )
+                        },
+                        modifier = Modifier.clickable { selectedPlayQuality = quality }
+                    )
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            "高音质需登录网易云账号，部分歌曲可能因版权或会员限制而降级",
+                            fontSize = 13.sp,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = null,
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                )
+
+                Spacer(Modifier.navigationBarsPadding().height(160.dp))
             }
         }
     }
@@ -593,7 +591,9 @@ fun FadeDurationDialog(
     fadeDuration: Long,
     onFadeDurationChange: (Long) -> Unit,
     fadeEnabled: Boolean,
-    onFadeEnabledChange: (Boolean) -> Unit
+    onFadeEnabledChange: (Boolean) -> Unit,
+    fadeCurve: Int = 0,
+    onFadeCurveChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -664,6 +664,34 @@ fun FadeDurationDialog(
                             color = colorScheme.primary,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // 渐变曲线（与 MeloX 一致的三种包络）
+                    Text(
+                        "渐变曲线",
+                        fontSize = 13.sp,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("等功率" to "中途 -3dB，听感匀速", "平滑" to "首尾过渡更柔和", "线性" to "音量幅度线性变化")
+                            .forEachIndexed { index, (name, _) ->
+                                val selected = fadeCurve == index
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) colorScheme.primary else colorScheme.surfaceVariant,
+                                    modifier = Modifier.clickable { onFadeCurveChange(index) }
+                                ) {
+                                    Text(
+                                        name,
+                                        fontSize = 12.sp,
+                                        color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                     }
 
                     // 恢复默认按钮
@@ -1188,5 +1216,92 @@ fun StartupSettingsDialog(
             },
             containerColor = MaterialTheme.colorScheme.surface
         )
+    }
+}
+
+/**
+ * 播放按钮形状选择弹窗
+ * 关闭旋转时按钮固定成这里选中的异形；开启旋转时以它为起点循环变化
+ * @param show 是否显示
+ * @param onDismiss 关闭回调
+ * @param selectedShape 当前选中的形状
+ * @param onSelectedShapeChange 选中形状变化回调
+ */
+@Composable
+fun PlayButtonShapeDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    selectedShape: PlayButtonShape,
+    onSelectedShapeChange: (PlayButtonShape) -> Unit
+) {
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    if (show) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("按钮形状") },
+            text = {
+                Column {
+                    Text(
+                        text = "暂停为圆形，播放时变形成所选形状",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    PlayButtonShape.entries.forEach { shape ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectedShapeChange(shape) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayButtonShapePreview(
+                                shape = shape,
+                                color = if (shape == selectedShape) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(shape.label, modifier = Modifier.weight(1f))
+                            RadioButton(
+                                selected = shape == selectedShape,
+                                onClick = { onSelectedShapeChange(shape) },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    PlaybackSettingsStore.setPlayButtonShape(context, selectedShape.key)
+                    onDismiss()
+                }) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("取消")
+                }
+            },
+            containerColor = colorScheme.surface
+        )
+    }
+}
+
+/** 形状小预览：直接画该异形的终态轮廓 */
+@Composable
+private fun PlayButtonShapePreview(
+    shape: PlayButtonShape,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val morph = remember(shape) { ShapeMorph(Md3ShapePaths.Circle, shape.cubics) }
+    val path = remember { Path() }
+    Canvas(modifier) {
+        morph.writeTo(1f, size, path)
+        drawPath(path = path, color = color)
     }
 }

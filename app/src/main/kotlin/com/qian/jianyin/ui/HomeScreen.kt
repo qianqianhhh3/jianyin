@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,11 +49,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.ui.components.CirroPageStack
+import com.qian.jianyin.ui.components.cirroPage
 import com.qian.jianyin.netease.NeteasePlaylistResult
 import com.qian.jianyin.netease.NeteaseSongSearchResult
 
@@ -128,6 +136,23 @@ fun HomeScreen(
     )
     val gridState = rememberLazyGridState()
 
+    // 登录是在独立 Activity 里完成的，回到首页时对比登录态，变了就重拉个人日推
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var lastNeteaseLoggedIn by remember { mutableStateOf(NeteaseApiService.isLoggedIn) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val loggedIn = NeteaseApiService.isLoggedIn
+                if (loggedIn != lastNeteaseLoggedIn) {
+                    lastNeteaseLoggedIn = loggedIn
+                    homeVm.refresh()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun openPlaylist(id: String, name: String) {
         activePlaylistId = id
         activePlaylistName = name
@@ -140,269 +165,269 @@ fun HomeScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(colorScheme.background)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-        ) {
-            LargeTopAppBar(
-                title = { Text("简音", fontWeight = FontWeight.Black) },
-                actions = {
-                    IconButton(onClick = { homeVm.refresh() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "刷新推荐")
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                windowInsets = WindowInsets(0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
-                ),
-                modifier = Modifier.padding(top = 8.dp)
-            )
-
-            LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(140.dp),
-                    contentPadding = PaddingValues(
-                        start = 4.dp, end = 4.dp,
-                        top = 8.dp, bottom = innerPadding.calculateBottomPadding()
+    // 页面栈：歌单详情作为一层压在首页之上，推入过渡与「我的」里的一致
+    CirroPageStack(
+        modifier = Modifier.fillMaxSize().background(colorScheme.background),
+        base = {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+            ) {
+                LargeTopAppBar(
+                    title = { Text("简音", fontWeight = FontWeight.Black) },
+                    actions = {
+                        IconButton(onClick = { homeVm.refresh() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "刷新推荐")
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    windowInsets = WindowInsets(0),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // ── 今日推荐 ──
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader(
-                            icon = Icons.Outlined.LibraryMusic,
-                            title = "今日推荐"
-                        )
-                    }
-                    when {
-                        homeVm.uiState.radarSongs.loading -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
-                        }
-                        homeVm.uiState.radarSongs.error != null -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    homeVm.uiState.radarSongs.error ?: "加载失败",
-                                    color = colorScheme.error,
-                                    modifier = Modifier.padding(vertical = 12.dp)
-                                )
-                            }
-                        }
-                        homeVm.uiState.radarSongs.items.isNotEmpty() -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                TodayRecommendShelf(
-                                    songs = homeVm.uiState.radarSongs.items.take(8),
-                                    onClick = { song ->
-                                        val s = song.toSong()
-                                        vm.playNeteaseSong(s, listOf(s))
-                                    }
-                                )
-                            }
-                        }
-                    }
+                    modifier = Modifier.padding(top = 8.dp)
+                )
 
-                    // ── 热歌推荐 ──
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader(
-                            icon = Icons.Outlined.LocalFireDepartment,
-                            title = "热歌推荐"
-                        )
-                    }
-                    when {
-                        homeVm.uiState.hotSongs.loading -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
+                LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(140.dp),
+                        contentPadding = PaddingValues(
+                            start = 4.dp, end = 4.dp,
+                            top = 8.dp, bottom = innerPadding.calculateBottomPadding()
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        // ── 今日推荐（个人日推）──
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            SectionHeader(
+                                icon = Icons.Outlined.LibraryMusic,
+                                title = "今日推荐"
+                            )
                         }
-                        homeVm.uiState.hotSongs.error != null -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    "加载失败",
-                                    color = colorScheme.error,
-                                    modifier = Modifier.padding(vertical = 12.dp)
-                                )
+                        when {
+                            homeVm.uiState.dailyRecommend.loading -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
                             }
-                        }
-                        homeVm.uiState.hotSongs.items.isNotEmpty() -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                SongShelf(
-                                    songs = homeVm.uiState.hotSongs.items,
-                                    onClick = { song ->
-                                        val s = song.toSong()
-                                        vm.playNeteaseSong(s, listOf(s))
-                                    }
-                                )
+                            homeVm.uiState.dailyRecommend.error != null -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        homeVm.uiState.dailyRecommend.error ?: "加载失败",
+                                        color = colorScheme.error,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
                             }
-                        }
-                    }
-
-                    // ── 个性化推荐 ──
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader(
-                            icon = Icons.Outlined.Star,
-                            title = "个性化推荐"
-                        )
-                    }
-                    when {
-                        homeVm.uiState.recommendedPlaylists.loading -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
-                        }
-                        homeVm.uiState.recommendedPlaylists.error != null -> {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Text(
-                                    homeVm.uiState.recommendedPlaylists.error ?: "加载失败",
-                                    color = colorScheme.error,
-                                    modifier = Modifier.padding(vertical = 12.dp)
-                                )
-                            }
-                        }
-                        else -> {
-                            items(
-                                items = homeVm.uiState.recommendedPlaylists.items,
-                                key = { it.id }
-                            ) { pl ->
-                                PlaylistCard(
-                                    playlist = pl,
-                                    onClick = { openPlaylist(pl.id, pl.name) }
-                                )
-                            }
-                        }
-                    }
-
-                }
-        }
-
-        // ── 歌单详情页 ──
-        AnimatedContent(
-            targetState = activePlaylistId,
-            transitionSpec = {
-                scaleIn(initialScale = 0.1f) + fadeIn() togetherWith
-                        scaleOut(targetScale = 0.1f) + fadeOut()
-            }
-        ) { targetId ->
-            targetId?.let {
-                // 计算当前播放歌曲在歌单中的索引
-                val currentPlayingIndex = vm.currentSong.value?.let { currentSong ->
-                    playlistSongs.indexOfFirst { song ->
-                        (song.id.isNotBlank() && song.id == currentSong.id) ||
-                        (song.url.isNotBlank() && song.url == currentSong.url)
-                    }.takeIf { it >= 0 }
-                }
-                PlaylistDetailPage(
-                    playlistName = activePlaylistName,
-                    songs = playlistSongs,
-                    isLoading = isDetailLoading,
-                    isSelectionMode = isSelectionMode,
-                    selectedSongs = selectedSongs,
-                    showAddToPlaylistDialog = showAddToPlaylistDialog,
-                    showCreatePlaylistDialog = showCreatePlaylistDialog,
-                    createPlaylistName = createPlaylistName,
-                    currentPlayingIndex = currentPlayingIndex,
-                    currentSong = vm.currentSong.value,
-                    onBack = {
-                        if (isSelectionMode) {
-                            isSelectionMode = false
-                            selectedSongs = emptySet()
-                        } else if (vm.isPlayerSheetVisible.value) {
-                            vm.isPlayerSheetVisible.value = false
-                        } else {
-                            activePlaylistId = null
-                        }
-                    },
-                    onPlayAll = {
-                        if (playlistSongs.isNotEmpty()) {
-                            vm.playNeteaseSong(playlistSongs[0], playlistSongs.toList())
-                        }
-                    },
-                    onSongClick = { song, index ->
-                        if (isSelectionMode) {
-                            selectedSongs = if (index in selectedSongs)
-                                selectedSongs - index else selectedSongs + index
-                        } else {
-                            vm.playNeteaseSong(song, playlistSongs.toList())
-                        }
-                    },
-                    onSongLongClick = { index ->
-                        if (!isSelectionMode) {
-                            isSelectionMode = true
-                            selectedSongs = setOf(index)
-                        }
-                    },
-                    onAddToPlaylist = { showAddToPlaylistDialog = true },
-                    onDownload = {
-                        val songsToDownload = selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
-                        if (songsToDownload.isNotEmpty()) {
-                            scope.launch {
-                                val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                                    DownloadSettingsStore.getCustomUri(context)
-                                } else null
-                                DownloadStateManager.startDownload(songsToDownload.size)
-                                DownloadManager.downloadSongs(
-                                    context, songsToDownload, customUri
-                                ) { index, total, songName, progress ->
-                                    DownloadStateManager.updateCurrentSong(index, songName)
-                                    DownloadStateManager.updateProgress(progress)
-                                }.onSuccess { results ->
-                                    val successCount = results.count { it.startsWith("下载完成") }
-                                    Toast.makeText(
-                                        context,
-                                        "下载完成：成功 $successCount 首",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                    DownloadStateManager.downloadComplete()
-                                    isSelectionMode = false
-                                    selectedSongs = emptySet()
-                                }.onFailure { e ->
-                                    Toast.makeText(
-                                        context,
-                                        "下载失败：${e.message}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                            homeVm.uiState.dailyRecommend.songs.isNotEmpty() -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    // 点任意一首，都用整份日推当播放队列
+                                    val dailyQueue = homeVm.uiState.dailyRecommend.songs.map { it.toSong() }
+                                    TodayRecommendShelf(
+                                        songs = homeVm.uiState.dailyRecommend.songs.take(8),
+                                        onClick = { song ->
+                                            vm.playNeteaseSong(song.toSong(), dailyQueue)
+                                        }
+                                    )
                                 }
                             }
                         }
-                    },
-                    onCreatePlaylistName = { createPlaylistName = it },
-                    onConfirmCreatePlaylist = {
-                        if (createPlaylistName.isNotBlank()) {
-                            val newPlaylist = PlaylistDataStore.createPlaylist(
-                                context, createPlaylistName.trim()
+
+                        // ── 雷达歌单（时光雷达 / 新歌雷达 / 私人雷达…）──
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            SectionHeader(
+                                icon = Icons.Outlined.Radar,
+                                title = "雷达歌单"
                             )
-                            val songsToAdd =
-                                selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
-                            songsToAdd.forEach { s ->
-                                PlaylistDataStore.addSongToPlaylist(
-                                    context, newPlaylist.id, s
-                                )
-                            }
-                            showCreatePlaylistDialog = false
-                            isSelectionMode = false
-                            selectedSongs = emptySet()
-                            Toast.makeText(
-                                context,
-                                "已创建歌单并添加 ${songsToAdd.size} 首歌曲",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }
-                    },
-                    onDismissAddDialog = { showAddToPlaylistDialog = false },
-                    onDismissCreateDialog = {
-                        showCreatePlaylistDialog = false
-                        createPlaylistName = ""
-                    },
-                    onDismissCreateDialogCancel = {
-                        showCreatePlaylistDialog = false
-                        createPlaylistName = ""
+                        when {
+                            homeVm.uiState.radar.loading -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
+                            }
+                            homeVm.uiState.radar.error != null -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        homeVm.uiState.radar.error ?: "加载失败",
+                                        color = colorScheme.error,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            }
+                            homeVm.uiState.radar.items.isNotEmpty() -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    RadarShelf(
+                                        playlists = homeVm.uiState.radar.items,
+                                        onClick = { playlist ->
+                                            openPlaylist(playlist.id, playlist.name)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // ── 个性化推荐 ──
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            SectionHeader(
+                                icon = Icons.Outlined.Star,
+                                title = "个性化推荐"
+                            )
+                        }
+                        when {
+                            homeVm.uiState.recommendedPlaylists.loading -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) { SectionLoading() }
+                            }
+                            homeVm.uiState.recommendedPlaylists.error != null -> {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        homeVm.uiState.recommendedPlaylists.error ?: "加载失败",
+                                        color = colorScheme.error,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            }
+                            else -> {
+                                items(
+                                    items = homeVm.uiState.recommendedPlaylists.items,
+                                    key = { it.id }
+                                ) { pl ->
+                                    PlaylistCard(
+                                        playlist = pl,
+                                        onClick = { openPlaylist(pl.id, pl.name) }
+                                    )
+                                }
+                            }
+                        }
+
                     }
-                )
             }
+        },
+        pages = {
+            listOf(
+                // ── 歌单详情页 ──
+                cirroPage(activePlaylistId) { _ ->
+                    // 计算当前播放歌曲在歌单中的索引
+                    val currentPlayingIndex = vm.currentSong.value?.let { currentSong ->
+                        playlistSongs.indexOfFirst { song ->
+                            (song.id.isNotBlank() && song.id == currentSong.id) ||
+                            (song.url.isNotBlank() && song.url == currentSong.url)
+                        }.takeIf { it >= 0 }
+                    }
+                    PlaylistDetailPage(
+                        playlistName = activePlaylistName,
+                        songs = playlistSongs,
+                        isLoading = isDetailLoading,
+                        isSelectionMode = isSelectionMode,
+                        selectedSongs = selectedSongs,
+                        showAddToPlaylistDialog = showAddToPlaylistDialog,
+                        showCreatePlaylistDialog = showCreatePlaylistDialog,
+                        createPlaylistName = createPlaylistName,
+                        bottomInset = innerPadding.calculateBottomPadding(),
+                        currentPlayingIndex = currentPlayingIndex,
+                        currentSong = vm.currentSong.value,
+                        onBack = {
+                            if (isSelectionMode) {
+                                isSelectionMode = false
+                                selectedSongs = emptySet()
+                            } else if (vm.isPlayerSheetVisible.value) {
+                                vm.isPlayerSheetVisible.value = false
+                            } else {
+                                activePlaylistId = null
+                            }
+                        },
+                        onPlayAll = {
+                            if (playlistSongs.isNotEmpty()) {
+                                vm.playNeteaseSong(playlistSongs[0], playlistSongs.toList())
+                            }
+                        },
+                        onSongClick = { song, index ->
+                            if (isSelectionMode) {
+                                selectedSongs = if (index in selectedSongs)
+                                    selectedSongs - index else selectedSongs + index
+                            } else {
+                                vm.playNeteaseSong(song, playlistSongs.toList())
+                            }
+                        },
+                        onSongLongClick = { index ->
+                            if (!isSelectionMode) {
+                                isSelectionMode = true
+                                selectedSongs = setOf(index)
+                            }
+                        },
+                        onAddToPlaylist = { showAddToPlaylistDialog = true },
+                        onDownload = {
+                            val songsToDownload = selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
+                            if (songsToDownload.isNotEmpty()) {
+                                scope.launch {
+                                    val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+                                        DownloadSettingsStore.getCustomUri(context)
+                                    } else null
+                                    DownloadStateManager.startDownload(songsToDownload.size)
+                                    DownloadManager.downloadSongs(
+                                        context, songsToDownload, customUri
+                                    ) { index, total, songName, progress ->
+                                        DownloadStateManager.updateCurrentSong(index, songName)
+                                        DownloadStateManager.updateProgress(progress)
+                                    }.onSuccess { results ->
+                                        val successCount = results.count { it.startsWith("下载完成") }
+                                        Toast.makeText(
+                                            context,
+                                            "下载完成：成功 $successCount 首",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        DownloadStateManager.downloadComplete()
+                                        isSelectionMode = false
+                                        selectedSongs = emptySet()
+                                    }.onFailure { e ->
+                                        Toast.makeText(
+                                            context,
+                                            "下载失败：${e.message}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                                    }
+                                }
+                            }
+                        },
+                        onCreatePlaylistName = { createPlaylistName = it },
+                        onConfirmCreatePlaylist = {
+                            if (createPlaylistName.isNotBlank()) {
+                                val newPlaylist = PlaylistDataStore.createPlaylist(
+                                    context, createPlaylistName.trim()
+                                )
+                                val songsToAdd =
+                                    selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
+                                songsToAdd.forEach { s ->
+                                    PlaylistDataStore.addSongToPlaylist(
+                                        context, newPlaylist.id, s
+                                    )
+                                }
+                                showCreatePlaylistDialog = false
+                                isSelectionMode = false
+                                selectedSongs = emptySet()
+                                Toast.makeText(
+                                    context,
+                                    "已创建歌单并添加 ${songsToAdd.size} 首歌曲",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onDismissAddDialog = { showAddToPlaylistDialog = false },
+                        onDismissCreateDialog = {
+                            showCreatePlaylistDialog = false
+                            createPlaylistName = ""
+                        },
+                        onDismissCreateDialogCancel = {
+                            showCreatePlaylistDialog = false
+                            createPlaylistName = ""
+                        }
+                    )
+                },
+            )
         }
-    }
+    )
 }
 
 // ── Today Recommend Shelf (今日推荐) ──
@@ -575,6 +600,24 @@ private fun SongShelf(
 
 // ── Playlist Card ──
 @OptIn(ExperimentalFoundationApi::class)
+// ── 雷达歌单横向列表 ──
+@Composable
+private fun RadarShelf(
+    playlists: List<NeteasePlaylistResult>,
+    onClick: (NeteasePlaylistResult) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp)
+    ) {
+        items(playlists, key = { it.id }) { playlist ->
+            Box(Modifier.width(150.dp)) {
+                PlaylistCard(playlist = playlist, onClick = { onClick(playlist) })
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlaylistCard(
     playlist: NeteasePlaylistResult,
@@ -708,6 +751,7 @@ private fun PlaylistDetailPage(
     showAddToPlaylistDialog: Boolean,
     showCreatePlaylistDialog: Boolean,
     createPlaylistName: String,
+    bottomInset: Dp,
     currentPlayingIndex: Int?,
     currentSong: Song?,
     onBack: () -> Unit,
@@ -740,14 +784,19 @@ private fun PlaylistDetailPage(
 
     val listState = rememberLazyListState()
 
-    // 自动滚动到当前播放歌曲
-    LaunchedEffect(currentPlayingIndex) {
-        currentPlayingIndex?.let { index ->
-            if (index >= 0) {
-                // 延迟一点滚动，等待列表渲染完成
-                kotlinx.coroutines.delay(100)
-                listState.animateScrollToItem(index.coerceIn(0, (filteredSongs.size - 1).coerceAtLeast(0)))
-            }
+    // 进页面不再自动定位；右下角按钮需要时才跳转（列表按搜索过滤后的顺序算）
+    val playingListIndex = currentSong?.let { playing ->
+        filteredSongs.indexOfFirst { song ->
+            (song.id.isNotBlank() && song.id == playing.id) ||
+                (song.url.isNotBlank() && song.url == playing.url)
+        }.takeIf { it >= 0 }
+    }
+
+    // 播放行滑出视野才露出按钮，滑回来自动收起
+    val playingRowVisible by remember(listState, playingListIndex) {
+        derivedStateOf {
+            val target = playingListIndex?.let { it + 1 } ?: return@derivedStateOf false
+            listState.layoutInfo.visibleItemsInfo.any { it.index == target }
         }
     }
 
@@ -840,193 +889,229 @@ private fun PlaylistDetailPage(
                 CircularProgressIndicator(color = colorScheme.primary)
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
-                if (songs.isNotEmpty()) {
-                    item {
-                        val useHazeEffect = DownloadSettingsStore.isHazeEffectEnabled(context)
-                        val hazeState = remember { HazeState() }
-                        Box(Modifier.fillMaxWidth()) {
-                            AsyncImage(
-                                model = songs[0].pic,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(190.dp)
-                                    .run { if (useHazeEffect) hazeSource(hazeState) else this },
-                                contentScale = ContentScale.Crop,
-                                error = painterResource(id = getPlaceholderId(0))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .run {
-                                        if (useHazeEffect) {
-                                            hazeEffect(
-                                                hazeState,
-                                                HazeStyle(
-                                                    blurRadius = 8.dp,
-                                                    tint = HazeTint(Color.Black.copy(alpha = 0.3f))
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
+                    if (songs.isNotEmpty()) {
+                        item {
+                            val useHazeEffect = DownloadSettingsStore.isHazeEffectEnabled(context)
+                            val hazeState = remember { HazeState() }
+                            Box(Modifier.fillMaxWidth()) {
+                                AsyncImage(
+                                    model = songs[0].pic,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(190.dp)
+                                        .run { if (useHazeEffect) hazeSource(hazeState) else this },
+                                    contentScale = ContentScale.Crop,
+                                    error = painterResource(id = getPlaceholderId(0))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .run {
+                                            if (useHazeEffect) {
+                                                hazeEffect(
+                                                    hazeState,
+                                                    HazeStyle(
+                                                        blurRadius = 8.dp,
+                                                        tint = HazeTint(Color.Black.copy(alpha = 0.3f))
+                                                    )
                                                 )
-                                            )
-                                        } else {
-                                            background(Color.Black.copy(alpha = 0.4f))
+                                            } else {
+                                                background(Color.Black.copy(alpha = 0.4f))
+                                            }
                                         }
-                                    }
-                                    .align(Alignment.BottomStart)
-                            ) {
-                                Text(
-                                    playlistName,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(start = 16.dp)
-                                        .fillMaxWidth(0.66f)
-                                )
-                                IconButton(
-                                    onClick = onPlayAll,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(end = 16.dp, bottom = 8.dp)
-                                        .size(48.dp),
-                                    colors = IconButtonDefaults.iconButtonColors(
-                                        containerColor = colorScheme.primary,
-                                        contentColor = Color.White
-                                    )
+                                        .align(Alignment.BottomStart)
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(24.dp))
-                                }
-                            }
-                        }
-                    }
-                    item { Spacer(Modifier.height(16.dp)) }
-                }
-
-                itemsIndexed(filteredSongs, key = { _, song -> song.id.ifBlank { song.url } }) { index, song ->
-                    Column {
-                        val isSelected = index in selectedSongs
-                        val isCurrentlyPlaying = remember(currentSong) {
-                            currentSong?.let { current ->
-                                (song.id.isNotBlank() && song.id == current.id) ||
-                                (song.url.isNotBlank() && song.url == current.url)
-                            } ?: false
-                        }
-                        val playingLineHeight by animateDpAsState(
-                            targetValue = if (isCurrentlyPlaying) 24.dp else 0.dp,
-                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 300f),
-                            label = "playingLineHeight"
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isSelected) colorScheme.primary.copy(alpha = 0.1f)
-                                    else if (isCurrentlyPlaying) colorScheme.primary.copy(alpha = 0.05f)
-                                    else Color.Transparent
-                                )
-                                .combinedClickable(
-                                    onClick = { onSongClick(song, index) },
-                                    onLongClick = { onSongLongClick(index) }
-                                )
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 当前播放主题色竖线标识
-                            if (isCurrentlyPlaying) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(playingLineHeight)
-                                        .background(
-                                            colorScheme.primary,
-                                            shape = RoundedCornerShape(2.dp)
-                                        )
-                                )
-                                Spacer(Modifier.width(12.dp))
-                            }
-                            if (isSelectionMode) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isSelected) colorScheme.primary
-                                            else colorScheme.surfaceVariant
-                                        )
-                                        .padding(2.dp)
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                            }
-                            AsyncImage(
-                                model = song.pic,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop,
-                                error = painterResource(id = getPlaceholderId(index))
-                            )
-                            Column(
-                                Modifier.padding(start = if (isSelectionMode) 12.dp else 16.dp)
-                                    .weight(1f)
-                            ) {
-                                Text(
-                                    song.name,
-                                    color = colorScheme.onBackground,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        song.artist,
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        maxLines = 1
+                                        playlistName,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .padding(start = 16.dp)
+                                            .fillMaxWidth(0.66f)
                                     )
-                                    if (song.isPreview) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Badge(
-                                            containerColor = colorScheme.primaryContainer,
-                                            contentColor = colorScheme.onPrimaryContainer
-                                        ) {
-                                            Text("试听", fontSize = 10.sp)
-                                        }
+                                    IconButton(
+                                        onClick = onPlayAll,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(end = 16.dp, bottom = 8.dp)
+                                            .size(48.dp),
+                                        colors = IconButtonDefaults.iconButtonColors(
+                                            containerColor = colorScheme.primary,
+                                            contentColor = Color.White
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(24.dp))
                                     }
                                 }
                             }
-                            if (!isSelectionMode) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_play),
-                                    contentDescription = "播放",
-                                    tint = colorScheme.primary,
-                                    modifier = Modifier.size(28.dp)
+                        }
+                        item { Spacer(Modifier.height(16.dp)) }
+                    }
+
+                    itemsIndexed(filteredSongs, key = { _, song -> song.id.ifBlank { song.url } }) { index, song ->
+                        Column {
+                            val isSelected = index in selectedSongs
+                            val isCurrentlyPlaying = remember(currentSong) {
+                                currentSong?.let { current ->
+                                    (song.id.isNotBlank() && song.id == current.id) ||
+                                    (song.url.isNotBlank() && song.url == current.url)
+                                } ?: false
+                            }
+                            val playingLineHeight by animateDpAsState(
+                                targetValue = if (isCurrentlyPlaying) 24.dp else 0.dp,
+                                animationSpec = spring(dampingRatio = 0.7f, stiffness = 300f),
+                                label = "playingLineHeight"
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isSelected) colorScheme.primary.copy(alpha = 0.1f)
+                                        else if (isCurrentlyPlaying) colorScheme.primary.copy(alpha = 0.05f)
+                                        else Color.Transparent
+                                    )
+                                    .combinedClickable(
+                                        onClick = { onSongClick(song, index) },
+                                        onLongClick = { onSongLongClick(index) }
+                                    )
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // 当前播放主题色竖线标识
+                                if (isCurrentlyPlaying) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(playingLineHeight)
+                                            .background(
+                                                colorScheme.primary,
+                                                shape = RoundedCornerShape(2.dp)
+                                            )
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                if (isSelectionMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected) colorScheme.primary
+                                                else colorScheme.surfaceVariant
+                                            )
+                                            .padding(2.dp)
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                AsyncImage(
+                                    model = song.pic,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop,
+                                    error = painterResource(id = getPlaceholderId(index))
+                                )
+                                Column(
+                                    Modifier.padding(start = if (isSelectionMode) 12.dp else 16.dp)
+                                        .weight(1f)
+                                ) {
+                                    Text(
+                                        song.name,
+                                        color = colorScheme.onBackground,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            song.artist,
+                                            color = colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                        if (song.isPreview) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Badge(
+                                                containerColor = colorScheme.primaryContainer,
+                                                contentColor = colorScheme.onPrimaryContainer
+                                            ) {
+                                                Text("试听", fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!isSelectionMode) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_play),
+                                        contentDescription = "播放",
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+
+                            if (index < songs.size - 1) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                    color = colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
                             }
                         }
+                    }
+                    item { Spacer(Modifier.height(160.dp)) }
+                }
 
-                        if (index < songs.size - 1) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                color = colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                        }
+                // 悬浮定位：当前歌曲不在本歌单时不出现
+                val jumpScope = rememberCoroutineScope()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = playingListIndex != null && !playingRowVisible,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 20.dp,
+                            bottom = bottomInset + 16.dp
+                        ),
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f)
+                ) {
+                    FloatingActionButton(
+                        onClick = {
+                            playingListIndex?.let { target ->
+                                jumpScope.launch {
+                                    // 第 0 项是封面头部，歌曲从第 1 项开始
+                                    listState.animateScrollToItem(target + 1)
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = colorScheme.primaryContainer,
+                        contentColor = colorScheme.onPrimaryContainer
+                    ) {
+                        Icon(
+                            Icons.Default.MyLocation,
+                            contentDescription = "定位到正在播放",
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-                item { Spacer(Modifier.height(160.dp)) }
             }
         }
     }

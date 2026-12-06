@@ -80,8 +80,8 @@ fun calculateLineProgress(line: LyricEntry, currentTimeMs: Long): Float {
     val words = line.words
     val totalChars = line.text.length
     if (words.isNullOrEmpty() || totalChars == 0) {
-        val lineDur = (end - start).coerceAtLeast(1)
-        return ((currentTimeMs - start).toFloat() / lineDur).coerceIn(0f, 1f)
+        // 没有逐字时间戳：整行一次性高亮，不做字符级推进
+        return 1f
     }
 
     var completedChars = 0
@@ -321,6 +321,23 @@ fun AppleMusicActiveLine(
     fadeWidth: Dp = 12.dp,
     spec: LyricVisualSpec = LyricVisualSpec()
 ) {
+    val textStyleNoWord = TextStyle(
+        fontSize = fontSize,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Start,
+        letterSpacing = 0.sp
+    )
+    // 没有逐字时间戳的行：整行高亮，不套逐字揭示与头部光晕
+    if (line.words.isNullOrEmpty()) {
+        Text(
+            text = line.text,
+            style = textStyleNoWord.copy(color = activeColor),
+            maxLines = Int.MAX_VALUE,
+            softWrap = true
+        )
+        return
+    }
+
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val isLayoutReady by remember { derivedStateOf { layout != null } }
 

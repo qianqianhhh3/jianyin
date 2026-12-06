@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +68,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
-    visible: Boolean,
     onBack: () -> Unit,
     appVersion: String
 ) {
@@ -76,156 +77,158 @@ fun AboutScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var showVersionUpdateDialog by remember { mutableStateOf(false) }
     var versionUpdateInfo by remember { mutableStateOf<VersionUpdate?>(null) }
+    // 开发者与贡献者信息来自 GitHub，拉取失败时回退到内置信息
+    var aboutPeople by remember { mutableStateOf<GitHubPeople?>(null) }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
-    ) {
-        Box(modifier = Modifier.fillMaxSize().background(colorScheme.background)) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 顶部导航栏
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text("关于", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, null)
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = colorScheme.background,
-                        titleContentColor = colorScheme.onBackground,
-                        navigationIconContentColor = colorScheme.primary
-                    )
-                )
+    LaunchedEffect(Unit) {
+        aboutPeople = GitHubPeopleLoader(context).load()
+    }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    // 应用图标和名称
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)
-                        ) {
-                            // 应用图标 - 使用 drawable 图片
-                            Image(
-                                painter = painterResource(id = R.drawable.icon),  // 注意：使用您实际的应用图标资源名称
-                                contentDescription = "简音图标",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(120.dp)
-                                    .clip(RoundedCornerShape(24.dp))
-                            )
-
-                            Spacer(Modifier.height(24.dp))
-
-                            Text(
-                                "简音",
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onBackground
-                            )
-
-                            Text(
-                                "版本 $appVersion",
-                                color = colorScheme.primary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(top = 8.dp)
-                            )
-
-                            // 检查更新按钮
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        isCheckingUpdate = true
-                                        val versionChecker = VersionChecker(context)
-                                        val updateInfo = versionChecker.checkForUpdates()
-                                        if (updateInfo != null) {
-                                            versionUpdateInfo = updateInfo
-                                            showVersionUpdateDialog = true
-                                        } else {
-                                            Toast.makeText(
-                                                context,
-                                                "当前已是最新版本",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                        isCheckingUpdate = false
-                                    }
-                                },
-                                modifier = Modifier
-                                    .padding(top = 20.dp)
-                                    .height(48.dp)
-                                    .width(200.dp),
-                                enabled = !isCheckingUpdate
-                            ) {
-                                if (isCheckingUpdate) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Text("检查更新")
-                                }
-                            }
-
-                            // 应用简介
-                            Text(
-                                "一个简洁、优雅的音乐播放应用",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 20.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .padding(top = 16.dp)
-                            )
-
-                            Text(
-                                "享受纯净的音乐体验",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .padding(top = 4.dp)
-                            )
-
-                            }
+    Box(modifier = Modifier.fillMaxSize().background(colorScheme.background)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 顶部导航栏
+            CenterAlignedTopAppBar(
+                title = {
+                    Text("关于", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, null)
                     }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = colorScheme.background,
+                    titleContentColor = colorScheme.onBackground,
+                    navigationIconContentColor = colorScheme.primary
+                )
+            )
 
-                    // 开发者列表
-                    item {
-                        Text(
-                            "开发团队",
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onBackground,
-                            fontSize = 20.sp,
-                            modifier = Modifier.padding(bottom = 16.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                // 应用图标和名称
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)
+                    ) {
+                        // 应用图标 - 使用 drawable 图片
+                        Image(
+                            painter = painterResource(id = R.drawable.icon),  // 注意：使用您实际的应用图标资源名称
+                            contentDescription = "简音图标",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(120.dp)
+                                .clip(RoundedCornerShape(24.dp))
                         )
 
-                        // 可左右滑动的开发者列表
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            // 开发者1：谦谦TWT
+                        Spacer(Modifier.height(24.dp))
+
+                        Text(
+                            "简音",
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onBackground
+                        )
+
+                        Text(
+                            "版本 $appVersion",
+                            color = colorScheme.primary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+
+                        // 检查更新按钮
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    isCheckingUpdate = true
+                                    val versionChecker = VersionChecker(context)
+                                    val updateInfo = versionChecker.checkForUpdates()
+                                    if (updateInfo != null) {
+                                        versionUpdateInfo = updateInfo
+                                        showVersionUpdateDialog = true
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "当前已是最新版本",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    isCheckingUpdate = false
+                                }
+                            },
+                            modifier = Modifier
+                                .padding(top = 20.dp)
+                                .height(48.dp)
+                                .width(200.dp),
+                            enabled = !isCheckingUpdate
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text("检查更新")
+                            }
+                        }
+
+                        // 应用简介
+                        Text(
+                            "一个简洁、优雅的音乐播放应用",
+                            color = colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 20.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 16.dp)
+                        )
+
+                        Text(
+                            "享受纯净的音乐体验",
+                            color = colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 4.dp)
+                        )
+
+                        }
+                }
+
+                // 开发者列表
+                item {
+                    Text(
+                        "开发团队",
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                        fontSize = 20.sp,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+
+                    // 可左右滑动的开发者与贡献者列表（数据来自 GitHub）
+                    val people = aboutPeople
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (people == null || (people.developers.isEmpty() && people.contributors.isEmpty())) {
+                            // 兜底：拉取完成前或 GitHub 不可达时的内置信息
                             item {
                                 DeveloperCard(
                                     avatarRes = R.drawable.dev_icon,
                                     name = "谦谦TWT",
                                     role = "主要开发者",
                                     description = "miku到底是蓝的还是绿的呢",
-                                    githubUrl = "https://github.com/qianqianhhh3"
+                                    githubUrl = "https://github.com/${GitHubRouting.OWNER}"
                                 )
                             }
 
-                            // 开发者2
                             item {
                                 DeveloperCard(
                                     avatarRes = R.drawable.fairy,
@@ -235,205 +238,229 @@ fun AboutScreen(
                                     githubUrl = null
                                 )
                             }
-                        }
-
-                        Spacer(Modifier.height(24.dp))
-                    }
-
-                    // GitHub链接
-                    item {
-                        Text(
-                            "项目信息",
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onBackground,
-                            fontSize = 20.sp,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-
-                        Surface(
-                            onClick = {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/qianqianhhh3/jianyin")
+                        } else {
+                            items(people.developers) { person ->
+                                DeveloperCard(
+                                    avatarUrl = person.avatarUrl,
+                                    name = person.name.ifBlank { person.login },
+                                    role = "主要开发者",
+                                    description = person.bio.ifBlank { "GitHub · @${person.login}" },
+                                    githubUrl = person.profileUrl
                                 )
-                                context.startActivity(intent)
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            color = colorScheme.surfaceColorAtElevation(2.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colorScheme.primary.copy(alpha = 0.1f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.github), // 您的图片名称
-                                        contentDescription = "GitHub",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
+                            }
 
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = 16.dp)
-                                ) {
-                                    Text(
-                                        "GitHub 项目",
-                                        color = colorScheme.onBackground,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        "查看源代码、报告问题和参与贡献",
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp
-                                    )
-                                }
-
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            items(people.contributors) { person ->
+                                DeveloperCard(
+                                    avatarUrl = person.avatarUrl,
+                                    name = person.name.ifBlank { person.login },
+                                    role = "贡献者",
+                                    description = if (person.contributions > 0) {
+                                        "${person.contributions} 次提交"
+                                    } else {
+                                        "GitHub 贡献者"
+                                    },
+                                    githubUrl = person.profileUrl
                                 )
                             }
                         }
-
-                        Spacer(Modifier.height(12.dp))
                     }
 
-                    // 赞助一杯咖啡
-                    item {
-                        Surface(
-                            onClick = {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://ifdian.net/a/qianqiantwt")
-                                )
-                                context.startActivity(intent)
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.19f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.Coffee,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
+                    Spacer(Modifier.height(24.dp))
+                }
 
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = 16.dp)
-                                ) {
-                                    Text(
-                                        "赞助一杯咖啡",
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        "支持项目的持续开发与维护",
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp
-                                    )
-                                }
+                // GitHub链接
+                item {
+                    Text(
+                        "项目信息",
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                        fontSize = 20.sp,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
 
-                                // 爱心图标
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.19f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.Favorite,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // 赞助说明
-                        Text(
-                            "您的支持将帮助我们持续改进应用，添加新功能",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                    Surface(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse(GitHubRouting.REPO_PAGE_URL)
+                            )
+                            context.startActivity(intent)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colorScheme.surfaceColorAtElevation(2.dp)
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp, start = 4.dp, end = 4.dp)
-                        )
-
-                        Spacer(Modifier.height(40.dp))
-                    }
-
-                    // 版权信息
-                    item {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Divider(
-                                color = colorScheme.outline.copy(alpha = 0.1f),
-                                thickness = 1.dp,
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 20.dp)
-                            )
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colorScheme.primary.copy(alpha = 0.1f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.github), // 您的图片名称
+                                    contentDescription = "GitHub",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
 
-                            Text(
-                                "© 2026 简音",
-                                color = colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 16.dp)
+                            ) {
+                                Text(
+                                    "GitHub 项目",
+                                    color = colorScheme.onBackground,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "查看源代码、报告问题和参与贡献",
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
 
-                            Text(
-                                "Made with ❤️ for music lovers",
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                fontSize = 11.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 4.dp)
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
                         }
                     }
 
-                    // 底部留白，与我的音乐界面保持一致
-                    item {
-                        Spacer(Modifier.navigationBarsPadding().height(160.dp))
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                // 赞助一杯咖啡
+                item {
+                    Surface(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://ifdian.net/a/qianqiantwt")
+                            )
+                            context.startActivity(intent)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.19f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Coffee,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 16.dp)
+                            ) {
+                                Text(
+                                    "赞助一杯咖啡",
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "支持项目的持续开发与维护",
+                                    color = colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+
+                            // 爱心图标
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.19f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
+
+                    // 赞助说明
+                    Text(
+                        "您的支持将帮助我们持续改进应用，添加新功能",
+                        color = colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, start = 4.dp, end = 4.dp)
+                    )
+
+                    Spacer(Modifier.height(40.dp))
+                }
+
+                // 版权信息
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                    ) {
+                        Divider(
+                            color = colorScheme.outline.copy(alpha = 0.1f),
+                            thickness = 1.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 20.dp)
+                        )
+
+                        Text(
+                            "© 2026 简音",
+                            color = colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            "Made with ❤️ for music lovers",
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                // 底部留白，与我的音乐界面保持一致
+                item {
+                    Spacer(Modifier.navigationBarsPadding().height(160.dp))
                 }
             }
         }

@@ -26,7 +26,7 @@ object BiliPlaylistSyncManager {
                 UserSyncedPlaylist(
                     id = "bili_${folder.id}",
                     name = folder.name,
-                    coverPic = folder.cover,
+                    coverPic = resolveFolderCover(biliApi, folder),
                     songs = expandedSongs
                 )
             }
@@ -34,6 +34,47 @@ object BiliPlaylistSyncManager {
         } catch (e: Exception) {
             e.printStackTrace()
             null
+        }
+    }
+
+    /** 只拉收藏夹元数据（不含歌曲），歌曲在进入歌单时刷新 */
+    suspend fun getUserPlaylistMetas(context: Context): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
+        try {
+            val biliApi = BiliApi.getInstance(context)
+            biliApi.getUserFavFolders().map { folder ->
+                UserSyncedPlaylist(
+                    id = "bili_${folder.id}",
+                    name = folder.name,
+                    coverPic = resolveFolderCover(biliApi, folder),
+                    songs = emptyList()
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * 收藏夹封面。
+     * `folder/created/list-all` 返回的 cover 常常是空串（尤其默认收藏夹），
+     * 这时回落到 `folder/info`，再不行就取收藏夹首个视频的封面。
+     */
+    private suspend fun resolveFolderCover(
+        biliApi: BiliApi,
+        folder: BiliClient.FavFolder
+    ): String {
+        if (folder.cover.isNotBlank()) return folder.cover
+        val infoCover = try {
+            biliApi.getFavFolderInfo(folder.id).cover
+        } catch (e: Exception) {
+            ""
+        }
+        if (infoCover.isNotBlank()) return infoCover
+        return try {
+            biliApi.getFavFolderItems(folder.id).firstOrNull()?.pic.orEmpty()
+        } catch (e: Exception) {
+            ""
         }
     }
 

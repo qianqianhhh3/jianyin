@@ -103,6 +103,16 @@ class AudioPlaybackService : Service() {
         fun notifyPlayState(isPlaying: Boolean) {
             instance?.updateNotification()
         }
+        /**
+         * 把控制回调写到正在运行的服务实例上。
+         *
+         * 只写静态 pending 的话，Activity 重建后新回调永远进不了已启动的服务，
+         * 系统控件就会一直打到已经销毁的旧 ViewModel。
+         */
+        fun applyControlCallback(callback: MediaSessionManager.MediaControlCallback?) {
+            pendingControlCallback = callback
+            instance?.controlCallback = callback
+        }
     }
 
     // --- 核心组件 ---

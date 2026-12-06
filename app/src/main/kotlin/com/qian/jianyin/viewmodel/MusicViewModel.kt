@@ -37,9 +37,12 @@ import com.qian.jianyin.bili.BiliWebLoginHelper
 import com.qian.jianyin.bili.BiliAudioStreamInfo
 import com.qian.jianyin.bili.SavedCookieAuthState
 import com.qian.jianyin.netease.NeteaseSongSearchResult
+import com.qian.jianyin.netease.NeteasePlaylistResult
 import com.qian.jianyin.netease.api.NeteaseApiService
 import com.qian.jianyin.playback.AudioPlaybackService
+import com.qian.jianyin.playback.AudioFader
 import com.qian.jianyin.playback.BluetoothDisconnectReceiver
+import com.qian.jianyin.playback.FadeCurve
 import com.qian.jianyin.ui.ThemeColorUtil
 import com.qian.jianyin.DownloadSettingsStore
 import com.qian.jianyin.util.VibrationManager
@@ -63,7 +66,8 @@ data class MultiPageSelectionState(
 enum class ProgressBarStyle {
     DEFAULT,          // 默认样式
     ROUND,            // 圆条样式
-    AUDIO             // 音频波形图样式
+    AUDIO,            // 音频波形图样式
+    WAVY              // 流动波浪样式（参考 Cirro 的 WavyLinearProgress）
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -95,6 +99,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // 进度与歌词
     val currentLrc = mutableStateListOf<LyricEntry>()
     val currentTranslatedLrc = mutableStateListOf<LyricEntry>()
+    // 罗马音歌词（网易云 romalrc / yromalrc），逐字或逐行
+    val currentRomaLrc = mutableStateListOf<LyricEntry>()
     val currentLineIndex = mutableIntStateOf(0)
     var currentPosition = mutableLongStateOf(0L)
     var totalDuration = mutableLongStateOf(0L)
@@ -125,6 +131,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // 歌单更新触发器，用于通知 UI 刷新歌单列表
     val playlistUpdateTrigger = mutableIntStateOf(0)
 
+    // 最近一次账号同步时并入「我喜欢的音乐」的歌曲数量
+    val lastFavoritesMergeCount = mutableIntStateOf(0)
+
         // 收藏状态
     val isCurrentSongFavorited = mutableStateOf(false)
 
@@ -151,8 +160,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("music_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
     private var progressJob: Job? = null
-    private var fadeJob: Job? = null
     private var searchJob: Job? = null
+
+    // 音量包络：播放/暂停、切歌、音频焦点的渐变统一由它处理
+    private val audioFader by lazy {
+        AudioFader(viewModelScope) { gain -> player.volume = gain }
+    }
     
     private var bluetoothDisconnectReceiver: BluetoothDisconnectReceiver? = null
 
@@ -168,28 +181,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 Log.d("MusicVM", "音频焦点获取: 重新获得焦点")
-                player.volume = 1.0f
+                // 只改基准状态，由包络平滑恢复，不直接写 player.volume
+                audioFader.setDucked(false)
                 // 只有在非用户主动暂停的情况下才自动恢复播放
                 if (!player.isPlaying && currentSong.value != null && !userPaused) {
                     player.play()
                     isPlaying.value = true
+                    applyFadeIn()
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.d("MusicVM", "音频焦点丢失: 永久失去焦点")
                 userPaused = false
-                player.pause()
                 isPlaying.value = false
+                applyFadeOut {
+                    player.pause()
+                    mediaSessionManager.updatePlaybackState(false, player.currentPosition)
+                }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.d("MusicVM", "音频焦点丢失: 暂时失去焦点")
                 userPaused = false
-                player.pause()
                 isPlaying.value = false
+                applyFadeOut {
+                    player.pause()
+                    mediaSessionManager.updatePlaybackState(false, player.currentPosition)
+                }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 Log.d("MusicVM", "音频焦点丢失: 可以降低音量")
-                player.volume = 0.1f
+                audioFader.setDucked(true)
             }
         }
     }
@@ -214,6 +235,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (isPlayingNow) {
                     totalDuration.longValue = player.duration
                     startProgressUpdater()
+
+                    // 真正出声之后才起淡入：解码慢的时候不会白白浪费渐变，
+                    // 也保证任何 play 路径（通知栏、耳机键、焦点恢复）都有淡入
+                    startFadeInIfSilent()
 
                     mediaSessionManager.updatePlaybackState(true, player.currentPosition)
                     AudioPlaybackService.acquireWakeLock(getApplication())
@@ -311,8 +336,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         bluetoothDisconnectReceiver = BluetoothDisconnectReceiver {
             if (player.isPlaying) {
                 Log.d("MusicVM", "蓝牙设备断开，自动暂停播放")
-                player.pause()
                 isPlaying.value = false
+                // 输出设备已经没了，淡出只是让残余缓冲收个尾
+                applyFadeOut { player.pause() }
                 mediaSessionManager.updatePlaybackState(false, player.currentPosition)
             }
         }
@@ -397,18 +423,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun syncBiliPlaylists(): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
         try {
             val context = getApplication<Application>()
-            val playlists = BiliPlaylistSyncManager.getUserPlaylists(context)
-            if (playlists != null) {
-                // 保存我的歌单到 PlaylistDataStore
-                playlists.forEach { playlist ->
-                    PlaylistDataStore.save(context, playlist)
+            val metas = BiliPlaylistSyncManager.getUserPlaylistMetas(context)
+            if (metas != null) {
+                // 只同步收藏夹元数据：歌曲留给进入歌单时刷新（分p展开较慢）
+                // 倒序保存，保持服务端返回的顺序（save 是头插）
+                metas.asReversed().forEach { meta ->
+                    val existing = PlaylistDataStore.getPlaylistById(context, meta.id)
+                    val keptSongs = existing?.songs ?: emptyList()
+                    val keptCover = meta.coverPic.ifBlank {
+                        existing?.coverPic.orEmpty().ifBlank {
+                            keptSongs.firstOrNull()?.pic.orEmpty()
+                        }
+                    }
+                    PlaylistDataStore.save(
+                        context,
+                        meta.copy(songs = keptSongs, coverPic = keptCover)
+                    )
                 }
-                // 触发歌单更新，通知 UI 刷新
                 withContext(Dispatchers.Main) {
                     playlistUpdateTrigger.intValue++
                 }
             }
-            playlists
+            metas
         } catch (e: Exception) {
             Log.e("MusicVM", "同步B站歌单失败", e)
             null
@@ -422,27 +458,90 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val playlists = NeteaseApiService.getUserPlaylists(userId)
             if (playlists.isEmpty()) return@withContext null
 
+            var mergedCount = 0
+            lastFavoritesMergeCount.intValue = 0
+            val likedPlaylist = playlists.firstOrNull { isLikedPlaylist(it, userId) }
             val syncedPlaylists = mutableListOf<UserSyncedPlaylist>()
-            for (pl in playlists) {
-                val songs = PlaylistSyncManager.fetchPlaylist(pl.id) ?: continue
-                if (songs.isEmpty()) continue
+
+            // 只同步歌单元数据：歌曲留给进入歌单时刷新，避免同步一次要等几十个歌单的歌曲
+            // 倒序保存，保持服务端返回的顺序（save 是头插）
+            playlists.asReversed().forEach { pl ->
+                if (likedPlaylist != null && pl.id == likedPlaylist.id) {
+                    // 账号本人的「我喜欢的音乐」：按 like 关系取全量后并入本地收藏，
+                    // 不单独占一个歌单；收藏来的别人歌单走普通分支。
+                    val likedSongs = NeteaseApiService
+                        .getLikedSongs(userId, pl.id)
+                        .map { it.toSong() }
+                    if (likedSongs.isNotEmpty()) {
+                        mergedCount += PlaylistDataStore.mergeIntoSyncFavorites(context, likedSongs)
+                    }
+                    PlaylistDataStore.delete(context, pl.id)
+                    return@forEach
+                }
+                val existing = PlaylistDataStore.getPlaylistById(context, pl.id)
                 val playlist = UserSyncedPlaylist(
                     id = pl.id,
                     name = pl.name,
-                    coverPic = pl.picUrl,
-                    songs = songs
+                    coverPic = pl.picUrl.ifBlank { existing?.coverPic.orEmpty() },
+                    songs = existing?.songs ?: emptyList()
                 )
                 PlaylistDataStore.save(context, playlist)
                 syncedPlaylists.add(playlist)
             }
+            lastFavoritesMergeCount.intValue = mergedCount
             withContext(Dispatchers.Main) {
                 playlistUpdateTrigger.intValue++
             }
-            syncedPlaylists
+            syncedPlaylists.asReversed()
         } catch (e: Exception) {
             Log.e("MusicVM", "同步网易云歌单失败", e)
             null
         }
+    }
+
+    /**
+     * 只同步网易云账号的「我喜欢的音乐」到本地收藏，不处理其它歌单
+     * 登录后自动同步与界面手动同步都走这里，比全量同步快得多
+     * @return 新增的歌曲数量；未登录或接口失败返回 null
+     */
+    suspend fun syncNeteaseLikedSongsToFavorites(): Int? = withContext(Dispatchers.IO) {
+        try {
+            val context = getApplication<Application>()
+            val userId = NeteaseApiService.getCurrentUserId()
+            if (userId <= 0L) return@withContext null
+
+            val playlists = NeteaseApiService.getUserPlaylists(userId)
+            val liked = playlists.firstOrNull { isLikedPlaylist(it, userId) }
+                ?: return@withContext null
+
+            val songs = NeteaseApiService.getLikedSongs(userId, liked.id).map { it.toSong() }
+            if (songs.isEmpty()) return@withContext null
+            val merged = PlaylistDataStore.mergeIntoSyncFavorites(context, songs)
+            // 旧版本可能把它存成独立歌单，顺手清掉
+            PlaylistDataStore.delete(context, liked.id)
+
+            lastFavoritesMergeCount.intValue = merged
+            withContext(Dispatchers.Main) {
+                playlistUpdateTrigger.intValue++
+            }
+            merged
+        } catch (e: Exception) {
+            Log.e("MusicVM", "同步网易云收藏失败", e)
+            null
+        }
+    }
+
+    /**
+     * 网易云账号自己的「我喜欢的音乐」。
+     *
+     * 只认 specialType == 5，并且创建者必须是当前登录账号：
+     * 自己收藏的别人的歌单也会出现在 [NeteaseApiService.getUserPlaylists] 里，
+     * 那些歌单名称里可能同样带「我喜欢的音乐」，按名字匹配会把它整单并进收藏。
+     * creatorId 缺失时（旧接口字段不全）仍以 specialType 为准。
+     */
+    private fun isLikedPlaylist(playlist: NeteasePlaylistResult, userId: Long): Boolean {
+        if (playlist.specialType != 5) return false
+        return playlist.creatorId <= 0L || playlist.creatorId == userId
     }
 
     /**
@@ -476,9 +575,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             override fun onStop() {
                 Log.d("MusicVM", "从通知栏收到停止命令")
-                player.pause()
-                player.seekTo(0)
                 isPlaying.value = false
+                applyFadeOut {
+                    player.pause()
+                    player.seekTo(0)
+                }
                 mediaSessionManager.hideNotification()
             }
             
@@ -646,19 +747,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     
     /**
-     * 获取今日推荐歌曲（使用热歌榜作为今日推荐）
-     */
-    private suspend fun fetchTodayRecommendSongs(): List<Song> {
-        return try {
-            // 使用热歌榜作为今日推荐
-            PlaylistSyncManager.fetchPlaylist("3778678") ?: emptyList()
-        } catch (e: Exception) {
-            Log.e("MusicVM", "获取今日推荐失败", e)
-            emptyList()
-        }
-    }
-    
-    /**
      * 获取个性化推荐歌单的歌曲
      */
     private suspend fun fetchPersonalizedSongs(): List<Song> {
@@ -698,7 +786,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // 获取用户所有歌单中的歌曲
             val playlists = PlaylistDataStore.getAll(context)
             for (playlist in playlists) {
-                if (!playlist.id.startsWith("bili_") && playlist.id != "jianyin_favorites_playlist") { // 排除B站歌单和收藏歌单（已单独处理）
+                if (!playlist.id.startsWith("bili_") && !PlaylistDataStore.isFavoritesPlaylist(playlist.id)) { // 排除B站歌单和收藏歌单（已单独处理）
                     songs.addAll(playlist.songs)
                 }
             }
@@ -1128,11 +1216,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
+    // 最近一次歌词原始响应：原文、翻译、罗马音共用一次请求（与 MeloX 一次解析全部字段一致）
+    private var lyricRawSongId: String = ""
+    private var lyricRawResponse: String? = null
+
+    private suspend fun lyricRawOnce(songId: String): String {
+        val cached = lyricRawResponse
+        if (cached != null && lyricRawSongId == songId) return cached
+        val raw = NeteaseApiService.getLyricRaw(songId)
+        lyricRawSongId = songId
+        lyricRawResponse = raw
+        return raw
+    }
+
     /** 获取网易云歌词，返回 Pair(原词, 翻译词) */
     suspend fun fetchNeteaseLyric(song: Song): Pair<String?, String?> {
         if (song.source != SongSource.NETEASE) return null to null
         return try {
-            val response = NeteaseApiService.getLyricRaw(song.id)
+            val response = lyricRawOnce(song.id)
             val root = JSONObject(response)
             val yrc = root.optJSONObject("yrc")?.optString("lyric").orEmpty()
             val lrc = root.optJSONObject("lrc")?.optString("lyric").orEmpty()
@@ -1144,6 +1245,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Log.e("MusicVM", "获取网易云歌词失败: ${song.id}", e)
             null to null
+        }
+    }
+
+    /** 获取网易云罗马音歌词（有逐字版优先用逐字版） */
+    suspend fun fetchNeteaseRomaLyric(song: Song): String? {
+        if (song.source != SongSource.NETEASE) return null
+        return try {
+            val response = lyricRawOnce(song.id)
+            val root = JSONObject(response)
+            val yRoma = root.optJSONObject("yromalrc")?.optString("lyric").orEmpty()
+            val roma = root.optJSONObject("romalrc")?.optString("lyric").orEmpty()
+            (yRoma.ifBlank { roma }).takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            Log.e("MusicVM", "获取罗马音歌词失败: ${song.id}", e)
+            null
         }
     }
 
@@ -1646,6 +1762,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 
                 currentLrc.clear()
                 currentTranslatedLrc.clear()
+                currentRomaLrc.clear()
                 if (lrcContent.isNotEmpty()) {
                     currentLrc.addAll(LyricParser.parseAuto(lrcContent))
                 } else {
@@ -1654,9 +1771,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (!translatedLrcContent.isNullOrBlank()) {
                     currentTranslatedLrc.addAll(LyricParser.parseAuto(translatedLrcContent))
                 }
+                // 罗马音：网易云歌曲单独取一次（同一份响应缓存复用）
+                if (song.source == SongSource.NETEASE) {
+                    fetchNeteaseRomaLyric(song)?.let { roma ->
+                        currentRomaLrc.addAll(LyricParser.parseAuto(roma))
+                        Log.d("MusicVM", "罗马音歌词加载完成: size=${currentRomaLrc.size}")
+                    } ?: Log.d("MusicVM", "没有罗马音歌词: ${song.name}")
+                }
             } catch (e: Exception) {
+                Log.e("MusicVM", "歌词加载异常(路径2)", e)
                 currentLrc.clear()
                 currentTranslatedLrc.clear()
+                currentRomaLrc.clear()
                 currentLrc.add(LyricEntry(0, 5000, "暂无歌词"))
             }
         }
@@ -1782,16 +1908,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun handleContinuousModePlaylistSwitch() {
         if (playlistQueue.isEmpty()) {
             Log.d("MusicVM", "持续播放模式：歌单队列为空，停止播放")
-            player.pause()
             isPlaying.value = false
+            applyFadeOut { player.pause() }
             return
         }
         
         val nextPlaylistIndex = currentPlaylistIndex.intValue + 1
         if (nextPlaylistIndex >= playlistQueue.size) {
             Log.d("MusicVM", "持续播放模式：所有歌单已播放完毕，停止播放")
-            player.pause()
             isPlaying.value = false
+            applyFadeOut { player.pause() }
             return
         }
         
@@ -1945,50 +2071,89 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     /**
-     * 播放控制
-     * 切换播放/暂停状态
+     * 播放控制：切换播放/暂停状态。仅用于 UI 按钮。
      */
     fun togglePlay() {
-        // 防止重复点击抖动
-        if (isPlaying.value == player.isPlaying) {
-            if (player.isPlaying) {
-                // 用户主动暂停
-                userPaused = true
-                // 立即更新UI状态，避免动画期间状态不同步
-                isPlaying.value = false
-                mediaSessionManager.updatePlaybackState(false, player.currentPosition)
-                
-                AudioPlaybackService.releaseWakeLock(getApplication())
-                AudioPlaybackService.notifyPlayState(false)
-
-                applyFadeOut {
-                    player.pause()
-                    audioManager.abandonAudioFocus(audioFocusChangeListener)
-                }
-            } else {
-                userPaused = false
-                if (audioManager.requestAudioFocus(
-                        audioFocusChangeListener,
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.AUDIOFOCUS_GAIN
-                    ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-                ) {
-                    // 立即更新UI状态，避免动画期间状态不同步
-                    isPlaying.value = true
-                    player.play()
-                    mediaSessionManager.updatePlaybackState(true, player.currentPosition)
-
-                    AudioPlaybackService.acquireWakeLock(getApplication())
-                    AudioPlaybackService.notifyPlayState(true)
-
-                    applyFadeIn()
-                }
-            }
+        if (player.isPlaying) {
+            // 淡出途中又点了一次：按用户的意图当作"继续播放"
+            if (audioFader.isFadingOut) play() else pause()
         } else {
-            Log.d("MusicVM", "togglePlay: 状态不同步，跳过")
+            play()
         }
     }
 
+    /**
+     * 开始播放（幂等）。
+     *
+     * 系统媒体控件走这个入口：它是明确的意图，不像 toggle 那样依赖
+     * [player] 的瞬时状态，状态错位时也不会反向操作。
+     */
+    fun play() {
+        userPaused = false
+
+        if (player.isPlaying) {
+            // 淡出还没走完：撤回暂停，从当前音量继续升回去
+            if (audioFader.isFadingOut) {
+                isPlaying.value = true
+                mediaSessionManager.updatePlaybackState(true, player.currentPosition)
+                AudioPlaybackService.acquireWakeLock(getApplication())
+                AudioPlaybackService.notifyPlayState(true)
+                resumeFadeIn()
+            }
+            return
+        }
+
+        if (player.mediaItemCount == 0) {
+            // 播放器里没有内容时，回到当前歌曲重新起播
+            currentSong.value?.let { playSong(it) }
+            return
+        }
+
+        if (audioManager.requestAudioFocus(
+                audioFocusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        ) {
+            isPlaying.value = true
+            player.play()
+            mediaSessionManager.updatePlaybackState(true, player.currentPosition)
+
+            AudioPlaybackService.acquireWakeLock(getApplication())
+            AudioPlaybackService.notifyPlayState(true)
+
+            applyFadeIn()
+        } else {
+            Log.w("MusicVM", "播放被拒绝：没有拿到音频焦点")
+        }
+    }
+
+    /**
+     * 暂停（幂等）。系统媒体控件走这个入口。
+     */
+    fun pause() {
+        userPaused = true
+
+        if (!player.isPlaying) {
+            // 已经在淡出中就不再重复触发；已暂停则确保会话状态一致
+            if (!audioFader.isFadingOut) {
+                isPlaying.value = false
+                mediaSessionManager.updatePlaybackState(false, player.currentPosition)
+            }
+            return
+        }
+
+        isPlaying.value = false
+        mediaSessionManager.updatePlaybackState(false, player.currentPosition)
+
+        AudioPlaybackService.releaseWakeLock(getApplication())
+        AudioPlaybackService.notifyPlayState(false)
+
+        applyFadeOut {
+            player.pause()
+            audioManager.abandonAudioFocus(audioFocusChangeListener)
+        }
+    }
 
     fun seekTo(pos: Long) {
         val newPosition = if (pos < 0) 0L else if (pos > totalDuration.longValue) totalDuration.longValue else pos
@@ -1997,43 +2162,76 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mediaSessionManager.updatePlaybackState(player.isPlaying, newPosition)
     }
 
-    private fun applyFadeIn() {
+    /** 淡入淡出配置；未启用返回 null。 */
+    private fun fadeDurationOrNull(): Long? {
         val context = getApplication<Application>()
-        if (!DownloadSettingsStore.isFadeEnabled(context)) return
-        
-        fadeJob?.cancel()
-        player.volume = 0f
-        fadeJob = viewModelScope.launch {
-            val fadeDuration = DownloadSettingsStore.getFadeDuration(context)
-            val steps = (fadeDuration / FADE_STEP_MS).toInt().coerceAtLeast(1)
-            val volumeStep = 1f / steps
-            repeat(steps) { step ->
-                player.volume = (step + 1) * volumeStep
-                delay(FADE_STEP_MS)
-            }
-            player.volume = 1f
+        if (!DownloadSettingsStore.isFadeEnabled(context)) return null
+        return DownloadSettingsStore.getFadeDuration(context).coerceIn(100L, 3000L)
+    }
+
+    private fun currentFadeCurve(): FadeCurve =
+        when (DownloadSettingsStore.getFadeCurve(getApplication())) {
+            1 -> FadeCurve.Smooth
+            2 -> FadeCurve.Linear
+            else -> FadeCurve.EqualPower
+        }
+
+    /**
+     * 从当前音量直接渐升，用于"淡出途中撤回暂停"这类不该再静音重来的场景。
+     */
+    private fun resumeFadeIn() {
+        val duration = fadeDurationOrNull()
+        if (duration == null) {
+            audioFader.snapToBase()
+        } else {
+            audioFader.fadeIn(duration, currentFadeCurve())
         }
     }
 
+    /**
+     * 起播前准备淡入：先把音量压到 0；播放器真正出声后由
+     * [startFadeInIfSilent] 按曲线渐升，避免解码慢时渐变提前跑完。
+     */
+    private fun applyFadeIn() {
+        val duration = fadeDurationOrNull()
+        if (duration == null) {
+            // 关闭淡入淡出时把音量拉回基准，避免残留上一次淡出的 0
+            audioFader.snapToBase()
+            return
+        }
+        audioFader.snapToSilence()
+        if (player.isPlaying) {
+            audioFader.fadeIn(duration, currentFadeCurve())
+        }
+    }
+
+    /**
+     * 播放器开始出声时的兜底：只有还处于静音才起淡入。
+     * 这样任何 play() 路径都能淡入，且不会把已开始的渐变时长重置。
+     */
+    private fun startFadeInIfSilent() {
+        val duration = fadeDurationOrNull()
+        if (duration == null) {
+            if (!audioFader.isFading) audioFader.snapToBase()
+            return
+        }
+        if (audioFader.isSilent) {
+            audioFader.fadeIn(duration, currentFadeCurve())
+        }
+    }
+
+    /**
+     * 淡出后执行 [onComplete]（暂停、切歌等）。
+     * 未启用淡入淡出时直接执行并把音量归位，不会把音量卡在 0。
+     */
     private fun applyFadeOut(onComplete: () -> Unit) {
-        val context = getApplication<Application>()
-        if (!DownloadSettingsStore.isFadeEnabled(context)) {
+        val duration = fadeDurationOrNull()
+        if (duration == null) {
+            audioFader.snapToBase()
             onComplete()
             return
         }
-        
-        fadeJob?.cancel()
-        fadeJob = viewModelScope.launch {
-            val fadeDuration = DownloadSettingsStore.getFadeDuration(context)
-            val steps = (fadeDuration / FADE_STEP_MS).toInt().coerceAtLeast(1)
-            val volumeStep = 1f / steps
-            repeat(steps) { step ->
-                player.volume = 1f - (step + 1) * volumeStep
-                delay(FADE_STEP_MS)
-            }
-            player.volume = 0f
-            onComplete()
-        }
+        audioFader.fadeOut(duration, currentFadeCurve(), onComplete)
     }
     
     /**
@@ -2090,8 +2288,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playQueue.removeAt(index)
                 currentQueueIndex.intValue = -1
                 currentSong.value = null
-                player.pause()
                 isPlaying.value = false
+                applyFadeOut { player.pause() }
                 mediaSessionManager.hideNotification()
                 audioManager.abandonAudioFocus(audioFocusChangeListener)
                 Log.d("MusicVM", "移除当前播放歌曲（最后一首），停止播放: ${song.name}")
@@ -2213,8 +2411,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         currentSong.value = null
         
         if (player.isPlaying) {
-            player.pause()
             isPlaying.value = false
+            applyFadeOut { player.pause() }
         }
         
         // 隐藏通知
@@ -2683,6 +2881,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     currentTranslatedLrc.addAll(LyricParser.parseAuto(translatedLrcContent))
                     Log.d("MusicVM", "翻译歌词加载完成: size=${currentTranslatedLrc.size}")
                 }
+                // 罗马音：单独一条请求，有就展示在翻译下方
+                if (song.source == SongSource.NETEASE) {
+                    fetchNeteaseRomaLyric(song)?.let { roma ->
+                        currentRomaLrc.addAll(LyricParser.parseAuto(roma))
+                        Log.d("MusicVM", "罗马音歌词加载完成: size=${currentRomaLrc.size}")
+                    }
+                }
             } catch (e: Exception) {
                 currentLrc.clear()
                 currentTranslatedLrc.clear()
@@ -2744,7 +2949,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         
         audioManager.abandonAudioFocus(audioFocusChangeListener)
-        mediaSessionManager.release()
+        // 控制回调节点由 Activity 的 DisposableEffect 用代号解除，
+        // 这里不要再清，否则会把新 Activity 刚挂上的回调一起清掉
         player.release()
     }
     
@@ -2965,8 +3171,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     companion object {
-        private const val FADE_STEP_MS = 50L
-        
 
         /**
          * 静态方法：获取历史记录

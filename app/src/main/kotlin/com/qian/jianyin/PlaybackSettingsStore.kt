@@ -1,6 +1,7 @@
 package com.qian.jianyin
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 
 /**
  * 播放设置存储类
@@ -11,6 +12,8 @@ object PlaybackSettingsStore {
     private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size" // 歌词字体大小 (sp)
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"   // 屏幕常亮
     private const val KEY_GRADIENT_BRIGHTNESS = "gradient_brightness" // 大播放器渐变层亮度 (0.0-1.0)
+    private const val KEY_PLAY_BUTTON_ROTATE = "play_button_rotate"   // 播放按钮是否旋转
+    private const val KEY_PLAY_BUTTON_SHAPE = "play_button_shape"     // 播放按钮固定形状 key
 
     // ========== 歌词字体大小设置 ==========
 
@@ -85,5 +88,67 @@ object PlaybackSettingsStore {
             .putFloat(KEY_GRADIENT_BRIGHTNESS, multiplier.coerceIn(0.1f, 2.0f))
             .apply()
     }
+
+
+    // ========== 播放按钮旋转 / 形状 ==========
+
+    /**
+     * 播放按钮旋转开关的 Compose 可观察状态，null 表示尚未从磁盘读取。
+     * 大播放器界面读取它，设置页修改后立即联动。
+     */
+    val playButtonRotateState = mutableStateOf<Boolean?>(null)
+
+    /**
+     * 获取播放按钮旋转开关
+     * 开启后播放时按钮缓慢自转；关闭只停旋转，形状变换仍然保留
+     * @param context 上下文
+     * @return 是否开启，默认 true
+     */
+    /**
+     * 播放按钮形状 key 的 Compose 可观察状态，null 表示尚未从磁盘读取。
+     */
+    val playButtonShapeState = mutableStateOf<String?>(null)
+
+    fun isPlayButtonRotateEnabled(context: Context): Boolean {
+        playButtonRotateState.value?.let { return it }
+        val enabled = prefs(context).getBoolean(KEY_PLAY_BUTTON_ROTATE, true)
+        playButtonRotateState.value = enabled
+        return enabled
+    }
+
+    /**
+     * 设置播放按钮旋转开关
+     * @param context 上下文
+     * @param enabled 是否开启
+     */
+    fun setPlayButtonRotateEnabled(context: Context, enabled: Boolean) {
+        playButtonRotateState.value = enabled
+        prefs(context).edit().putBoolean(KEY_PLAY_BUTTON_ROTATE, enabled).apply()
+    }
+
+    /**
+     * 获取播放按钮固定形状 key（旋转关闭时使用）
+     * @param context 上下文
+     * @return 形状 key，默认 "cookie9"（九瓣饼干）
+     */
+    fun getPlayButtonShape(context: Context): String {
+        playButtonShapeState.value?.let { return it }
+        val key = prefs(context).getString(KEY_PLAY_BUTTON_SHAPE, "cookie9") ?: "cookie9"
+        playButtonShapeState.value = key
+        return key
+    }
+
+    /**
+     * 设置播放按钮固定形状
+     * @param context 上下文
+     * @param key 形状 key
+     */
+    fun setPlayButtonShape(context: Context, key: String) {
+        playButtonShapeState.value = key
+        prefs(context).edit().putString(KEY_PLAY_BUTTON_SHAPE, key).apply()
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
 }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -12,24 +14,79 @@ import com.qian.jianyin.bili.BiliApi
 
 /**
  * 缓存管理类
- * 负责歌曲播放时的自动缓存（保存mp3、封面、歌词到cache目录）
+ * 负责歌曲播放时的自动缓存（保存mp3、封面、歌词到应用私有目录）
  */
 object CacheManager {
     private val client = OkHttpClient()
-    private const val CACHE_DIR = "jianyin/cache"
+
+    /** 私有缓存目录名（位于 filesDir 下，卸载应用时一并清除） */
+    private const val PRIVATE_CACHE_DIR = "cache"
+
+    /** 旧版缓存目录（公共下载目录，仅用于一次性迁移） */
+    private const val LEGACY_CACHE_DIR = "jianyin/cache"
+
+    @Volatile
+    private var legacyMigrationDone = false
 
     /**
-     * 获取缓存目录
+     * 获取缓存目录（应用私有目录，不再写入公共下载目录）
      */
     fun getCacheDirectory(context: Context): File {
-        val cacheDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            CACHE_DIR
-        )
+        val cacheDir = File(context.filesDir, PRIVATE_CACHE_DIR)
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
         return cacheDir
+    }
+
+    /**
+     * 将旧版公共下载目录中的缓存迁移到私有目录
+     * 仅在进程内首次调用时执行一次，失败时静默保留旧缓存
+     */
+    suspend fun migrateLegacyCache(context: Context) = withContext(Dispatchers.IO) {
+        if (legacyMigrationDone) return@withContext
+        legacyMigrationDone = true
+
+        try {
+            val legacyDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                LEGACY_CACHE_DIR
+            )
+            if (!legacyDir.isDirectory) return@withContext
+
+            val targetDir = getCacheDirectory(context)
+            val legacyFiles = legacyDir.listFiles() ?: return@withContext
+
+            var moved = 0
+            for (src in legacyFiles) {
+                if (!src.isFile) continue
+                val dst = File(targetDir, src.name)
+                if (dst.exists()) {
+                    src.delete()
+                    continue
+                }
+                try {
+                    src.copyTo(dst, overwrite = false)
+                    if (dst.length() == src.length()) {
+                        src.delete()
+                        moved++
+                    } else {
+                        dst.delete()
+                    }
+                } catch (e: Exception) {
+                    Log.w("CacheManager", "迁移缓存失败: ${src.name}: ${e.message}")
+                }
+            }
+
+            if (legacyDir.listFiles()?.isEmpty() == true) {
+                legacyDir.delete()
+            }
+            if (moved > 0) {
+                Log.d("CacheManager", "已迁移 $moved 个旧缓存文件到私有目录")
+            }
+        } catch (e: Exception) {
+            Log.w("CacheManager", "迁移旧缓存目录失败: ${e.message}")
+        }
     }
 
     /**

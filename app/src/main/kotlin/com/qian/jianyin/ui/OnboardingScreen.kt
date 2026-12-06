@@ -45,6 +45,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.math.max
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -960,6 +961,12 @@ fun StylesPage() {
                 style = ProgressBarStyle.AUDIO,
                 selected = progressStyle == ProgressBarStyle.AUDIO
             ) { style -> progressStyle = style; applyStyle(context, style) }
+            Spacer(modifier = Modifier.width(10.dp))
+            PlayerStyleCard(
+                label = "波浪",
+                style = ProgressBarStyle.WAVY,
+                selected = progressStyle == ProgressBarStyle.WAVY
+            ) { style -> progressStyle = style; applyStyle(context, style) }
         }
     }
 
@@ -1179,6 +1186,25 @@ private fun RowScope.PlayerStyleCard(
                                     .height(h)
                                     .clip(RoundedCornerShape(1.dp))
                                     .background(if (i / 7f < 0.6f) colorScheme.primary else colorScheme.outlineVariant)
+                            )
+                        }
+                    }
+                }
+                ProgressBarStyle.WAVY -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(9) { i ->
+                            val played = i / 9f < 0.6f
+                            val h = (8 + sin(i * 0.9f) * 5).toFloat().dp.coerceAtLeast(2.dp)
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(h)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(if (played) colorScheme.primary else colorScheme.outlineVariant)
                             )
                         }
                     }

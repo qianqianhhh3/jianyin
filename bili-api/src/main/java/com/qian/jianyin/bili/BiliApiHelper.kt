@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -133,6 +134,28 @@ class BiliApi private constructor(
 
     suspend fun getFavFolderItems(mediaId: Long): List<BiliClient.FavResourceItem> = client.getAllFavFolderItems(mediaId)
 
+    /** 把视频加入收藏夹；失败返回 false */
+    suspend fun addVideoToFavFolder(bvid: String, folderId: Long): Boolean {
+        return try {
+            val aid = client.getVideoBasicInfoByBvid(bvid).aid
+            client.dealFavResource(aid, folderId, added = true)
+        } catch (e: Exception) {
+            android.util.Log.e("BiliAPI", "addVideoToFavFolder 失败 bvid=$bvid folder=$folderId", e)
+            false
+        }
+    }
+
+    /** 从收藏夹移除视频；失败返回 false */
+    suspend fun removeVideoFromFavFolder(bvid: String, folderId: Long): Boolean {
+        return try {
+            val aid = client.getVideoBasicInfoByBvid(bvid).aid
+            client.dealFavResource(aid, folderId, added = false)
+        } catch (e: Exception) {
+            android.util.Log.e("BiliAPI", "removeVideoFromFavFolder 失败 bvid=$bvid folder=$folderId", e)
+            false
+        }
+    }
+
     suspend fun getVideoInfo(bvid: String): BiliClient.VideoBasicInfo = client.getVideoBasicInfoByBvid(bvid)
 
     suspend fun getVideoInfo(avid: Long): BiliClient.VideoBasicInfo = client.getVideoBasicInfoByAvid(avid)
@@ -188,6 +211,7 @@ class BiliClient(
         private const val FAV_FOLDER_CREATED_LIST_ALL = "https://api.bilibili.com/x/v3/fav/folder/created/list-all"
         private const val FAV_FOLDER_INFO = "https://api.bilibili.com/x/v3/fav/folder/info"
         private const val FAV_RESOURCE_LIST = "https://api.bilibili.com/x/v3/fav/resource/list"
+        private const val FAV_RESOURCE_DEAL = "https://api.bilibili.com/x/v3/fav/resource/deal"
 
         private const val DEFAULT_WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         private const val FINGERPRINT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1 Edg/114.0.0.0"
@@ -691,6 +715,49 @@ class BiliClient(
             cover = data.optString("cover", ""),
             isPublic = data.optInt("attr", 0)
         )
+    }
+
+    /**
+     * 收藏夹里加/删视频（x/v3/fav/resource/deal）。
+     * @param aid 视频 avid，@param folderId 收藏夹 id（media_id），@param added true 收藏 / false 取消收藏
+     */
+    suspend fun dealFavResource(aid: Long, folderId: Long, added: Boolean): Boolean {
+        require(aid > 0L) { "Invalid aid: $aid" }
+        require(folderId > 0L) { "Invalid folderId: $folderId" }
+        val cookies = cookieRepo.getCookiesOnce()
+        val csrf = cookies["bili_jct"] ?: throw IllegalStateException("Not logged in: missing bili_jct")
+
+        val body = FormBody.Builder()
+            .add("rid", aid.toString())
+            .add("type", "2")
+            .add(if (added) "add_media_ids" else "del_media_ids", folderId.toString())
+            .add("csrf", csrf)
+            .add("platform", "web")
+            .build()
+
+        val req = Request.Builder()
+            .url(FAV_RESOURCE_DEAL)
+            .header("User-Agent", DEFAULT_WEB_UA)
+            .header("Referer", REFERER)
+            .apply {
+                if (cookies.isNotEmpty()) {
+                    header("Cookie", cookies.entries.joinToString(";") { "${it.key}=${it.value}" })
+                }
+            }
+            .post(body)
+            .build()
+
+        val resp = http.newCall(req).execute()
+        val text = resp.body?.string() ?: "{}"
+        if (!resp.isSuccessful) {
+            throw IOException("Failed to deal fav resource: ${resp.code}, body: $text")
+        }
+        val json = JSONObject(text)
+        val code = json.optInt("code", -1)
+        if (code != 0) {
+            android.util.Log.w(TAG, "dealFavResource failed code=$code msg=${json.optString("message")} body=$text")
+        }
+        return code == 0
     }
 
     suspend fun getAllFavFolderItems(mediaId: Long): List<FavResourceItem> {

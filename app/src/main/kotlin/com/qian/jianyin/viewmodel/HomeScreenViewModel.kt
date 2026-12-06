@@ -29,10 +29,23 @@ data class HomeSectionState<T>(
     val error: String? = null
 )
 
+/**
+ * 个人每日推荐状态。
+ * 与热歌榜等公共区块不同，日推依赖账号登录，未登录时要给用户登录引导而不是随便塞公共歌单。
+ */
+data class DailyRecommendState(
+    val songs: List<NeteaseSongSearchResult> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    val loggedIn: Boolean = false,
+    val date: String = "",
+    val fromCache: Boolean = false
+)
+
 data class HomeUiState(
     val recommendedPlaylists: HomeSectionState<NeteasePlaylistResult> = HomeSectionState(),
-    val hotSongs: HomeSectionState<NeteaseSongSearchResult> = HomeSectionState(),
-    val radarSongs: HomeSectionState<NeteaseSongSearchResult> = HomeSectionState()
+    val radar: HomeSectionState<NeteasePlaylistResult> = HomeSectionState(),
+    val dailyRecommend: DailyRecommendState = DailyRecommendState()
 )
 
 class HomeScreenViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,27 +60,28 @@ class HomeScreenViewModel(application: Application) : AndroidViewModel(applicati
 
     var uiState by mutableStateOf(HomeUiState(
         recommendedPlaylists = HomeSectionState(loading = true),
-        hotSongs = HomeSectionState(loading = true),
-        radarSongs = HomeSectionState(loading = true)
+        radar = HomeSectionState(loading = true),
+        dailyRecommend = DailyRecommendState(loading = true)
     ))
         private set
 
     val refreshTrigger = mutableIntStateOf(0)
 
     init {
-        loadAll()
+        loadAll(forceDailyRecommend = false)
     }
 
+    /** 用户主动刷新：日推也强制重新向网易云要一份 */
     fun refresh() {
         refreshTrigger.intValue++
-        loadAll()
+        loadAll(forceDailyRecommend = true)
     }
 
-    private fun loadAll() {
+    private fun loadAll(forceDailyRecommend: Boolean) {
         viewModelScope.launch {
+            loadDailyRecommend(forceDailyRecommend)
+            loadRadar()
             loadRecommendedPlaylists()
-            loadHotSongs()
-            loadRadarSongs()
             fetchTopListCovers()
         }
     }
@@ -99,40 +113,111 @@ class HomeScreenViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private suspend fun loadHotSongs() {
+    /**
+     * 个人每日推荐。
+     *
+     * - 未登录：不请求接口，只给一行登录提示；
+     * - 已登录：优先读当天缓存，只有主动刷新或跨天才重新拉取；
+     * - 请求失败：有当天缓存就继续用缓存，没有才把错误抛到 UI。
+     */
+    private suspend fun loadDailyRecommend(forceRefresh: Boolean) {
+        val context = getApplication<Application>()
+        if (!NeteaseApiService.isLoggedIn) {
+            uiState = uiState.copy(
+                dailyRecommend = DailyRecommendState(
+                    loggedIn = false,
+                    error = "登录网易云后可获取你的每日推荐"
+                )
+            )
+            return
+        }
+
+        if (!forceRefresh) {
+            DailyFeedStore.load(context, DailyFeedStore.FEED_DAILY)?.let { cached ->
+                uiState = uiState.copy(
+                    dailyRecommend = DailyRecommendState(
+                        songs = cached.songs,
+                        loggedIn = true,
+                        date = cached.date,
+                        fromCache = true
+                    )
+                )
+                return
+            }
+        }
+
         uiState = uiState.copy(
-            hotSongs = uiState.hotSongs.copy(loading = true, error = null)
+            dailyRecommend = uiState.dailyRecommend.copy(
+                loading = true,
+                error = null,
+                loggedIn = true
+            )
         )
+
         try {
             val songs = withContext(Dispatchers.IO) {
-                NeteaseApiService.searchSongs("热歌", 12)
+                NeteaseApiService.getDailyRecommendSongs(DAILY_RECOMMEND_LIMIT)
             }
+            val date = DailyFeedStore.today()
+            DailyFeedStore.save(context, DailyFeedStore.FEED_DAILY, date, songs)
             uiState = uiState.copy(
-                hotSongs = HomeSectionState(items = songs)
+                dailyRecommend = DailyRecommendState(
+                    songs = songs,
+                    loggedIn = true,
+                    date = date
+                )
             )
         } catch (e: Exception) {
+            android.util.Log.e("HomeVM", "加载每日推荐失败", e)
+            val cached = DailyFeedStore.load(context, DailyFeedStore.FEED_DAILY)
             uiState = uiState.copy(
-                hotSongs = uiState.hotSongs.copy(loading = false, error = e.message)
+                dailyRecommend = DailyRecommendState(
+                    songs = cached?.songs ?: emptyList(),
+                    loggedIn = true,
+                    date = cached?.date ?: "",
+                    fromCache = cached != null,
+                    error = if (cached == null) (e.message ?: "每日推荐加载失败") else null
+                )
             )
         }
     }
 
-    private suspend fun loadRadarSongs() {
+    /**
+     * 雷达歌单（时光雷达 / 新歌雷达 / 私人雷达…）。
+     *
+     * 与 MeloX 的 `radarPlaylists` 同源：首页 block 里的一组雷达歌单。
+     * 首页只负责展示歌单卡片，点进去再拉歌单详情。
+     */
+    private suspend fun loadRadar() {
+        if (!NeteaseApiService.isLoggedIn) {
+            uiState = uiState.copy(
+                radar = HomeSectionState(loading = false, error = "登录网易云后可获取雷达歌单")
+            )
+            return
+        }
+
         uiState = uiState.copy(
-            radarSongs = uiState.radarSongs.copy(loading = true, error = null)
+            radar = uiState.radar.copy(loading = true, error = null)
         )
         try {
-            val songs = withContext(Dispatchers.IO) {
-                NeteaseApiService.searchSongs("私人雷达", 12)
+            val playlists = withContext(Dispatchers.IO) {
+                NeteaseApiService.getRadarPlaylists(RADAR_LIMIT)
             }
-            uiState = uiState.copy(
-                radarSongs = HomeSectionState(items = songs)
-            )
+            uiState = uiState.copy(radar = HomeSectionState(items = playlists))
         } catch (e: Exception) {
+            android.util.Log.e("HomeVM", "加载雷达歌单失败", e)
             uiState = uiState.copy(
-                radarSongs = uiState.radarSongs.copy(loading = false, error = e.message)
+                radar = HomeSectionState(error = e.message ?: "雷达歌单加载失败")
             )
         }
+    }
+
+    companion object {
+        /** 与网易云客户端一致，一次取满一整份日推 */
+        const val DAILY_RECOMMEND_LIMIT = 30
+
+        /** 雷达歌单一次最多取几个 */
+        const val RADAR_LIMIT = 10
     }
 
     private suspend fun fetchTopListCovers() {

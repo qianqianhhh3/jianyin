@@ -35,6 +35,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 
 data class SettingsItem(
     val title: String,
@@ -58,7 +59,8 @@ fun SectionHeaderV6(title: String, icon: ImageVector, onClick: (() -> Unit)? = n
 
 @Composable
 fun DeveloperCard(
-    avatarRes: Int,
+    avatarRes: Int? = null,
+    avatarUrl: String? = null,
     name: String,
     role: String,
     description: String,
@@ -91,14 +93,25 @@ fun DeveloperCard(
                     .background(colorScheme.primary.copy(alpha = 0.1f)),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = avatarRes),
-                    contentDescription = "$name 头像",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                )
+                when {
+                    !avatarUrl.isNullOrBlank() -> AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "$name 头像",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+
+                    avatarRes != null -> Image(
+                        painter = painterResource(id = avatarRes),
+                        contentDescription = "$name 头像",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                }
             }
 
             Column(

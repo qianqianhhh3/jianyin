@@ -22,6 +22,7 @@ object DownloadSettingsStore {
     private const val KEY_DARK_MODE = "dark_mode" // 0: 跟随系统, 1: 浅色, 2: 深色
     private const val KEY_FADE_ENABLED = "fade_enabled"
     private const val KEY_FADE_DURATION = "fade_duration"                   // 淡入淡出时长(ms)
+    private const val KEY_FADE_CURVE = "fade_curve"                         // 0: 等功率, 1: 平滑, 2: 线性
     private const val KEY_AUTO_CACHE_ENABLED = "auto_cache_enabled"
     private const val KEY_DEFAULT_MUSIC_OPENER = "default_music_opener"
     private const val KEY_KEEP_PLAYLIST_ON_EXIT = "keep_playlist_on_exit"    // 离开后保留列表
@@ -69,6 +70,9 @@ object DownloadSettingsStore {
 
     private val _fadeDurationFlow = MutableStateFlow(500L) // 淡入淡出时长(ms)，默认500
     val fadeDurationFlow: StateFlow<Long> = _fadeDurationFlow.asStateFlow()
+
+    private val _fadeCurveFlow = MutableStateFlow(0) // 渐变曲线，默认等功率
+    val fadeCurveFlow: StateFlow<Int> = _fadeCurveFlow.asStateFlow()
 
     private val _themeSourceFlow = MutableStateFlow(0) // 0: 内置, 1: 取色
     val themeSourceFlow: StateFlow<Int> = _themeSourceFlow.asStateFlow()
@@ -263,6 +267,27 @@ object DownloadSettingsStore {
 
     fun initFadeDuration(context: Context) {
         _fadeDurationFlow.value = getFadeDuration(context)
+    }
+
+    /**
+     * 获取淡入淡出曲线
+     * @return 0: 等功率(EqualPower), 1: 平滑(Smooth), 2: 线性(Linear)
+     */
+    fun getFadeCurve(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_FADE_CURVE, 0)
+    }
+
+    fun setFadeCurve(context: Context, curve: Int) {
+        val safeValue = curve.coerceIn(0, 2)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_FADE_CURVE, safeValue)
+            .apply()
+        _fadeCurveFlow.value = safeValue
+    }
+
+    fun initFadeCurve(context: Context) {
+        _fadeCurveFlow.value = getFadeCurve(context)
     }
 
     fun isAutoCacheEnabled(context: Context): Boolean {

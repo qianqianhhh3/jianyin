@@ -12,8 +12,8 @@
         applicationId 'com.qian.jianyin'
         minSdk 30
         targetSdk 34
-        versionCode 5
-        versionName '5.8.4'
+        versionCode 6
+        versionName '6.0.0'
         
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -22,7 +22,7 @@
 
     signingConfigs {
         release {
-            storeFile file('D:\\project\\android.keystore')
+            storeFile file('/home/qian/项目/project_backup/project/android.keystore')
             storePassword "090819"
             keyAlias "qiansign"
             keyPassword "090819"

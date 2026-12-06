@@ -49,6 +49,8 @@ fun ShaderBackground(
     }
 
     var hostView by remember { mutableStateOf<View?>(null) }
+    // 目标配色与当前插值配色：换歌时向新配色逐帧收敛，避免背景硬切
+    val targetColors = remember { mutableStateOf<FloatArray?>(null) }
 
     AndroidView(
         modifier = modifier,
@@ -92,6 +94,36 @@ fun ShaderBackground(
                 }
                 painter.updateAndApply(v)
             }
+        }
+    }
+
+    // 配色插值：以每帧 12% 的比例向目标配色收敛（约 0.5s），换歌时是渐变而不是跳变
+    LaunchedEffect(painter) {
+        if (painter == null) return@LaunchedEffect
+        var current: FloatArray? = null
+        while (isActive) {
+            val target = targetColors.value
+            if (target != null) {
+                val cur = current
+                if (cur == null || cur.size != target.size) {
+                    current = target.copyOf()
+                    painter.setColors(current!!)
+                } else {
+                    var settled = true
+                    for (i in cur.indices) {
+                        val delta = target[i] - cur[i]
+                        if (kotlin.math.abs(delta) > 0.002f) {
+                            cur[i] += delta * 0.12f
+                            settled = false
+                        } else {
+                            cur[i] = target[i]
+                        }
+                    }
+                    painter.setColors(cur)
+                    if (settled) current = target.copyOf()
+                }
+            }
+            withFrameNanos { }
         }
     }
 
@@ -166,7 +198,7 @@ fun ShaderBackground(
             }
             val saturateOffset = if (currentIsDark) 0.24f else 0.16f
 
-            painter.setColors(colors)
+            targetColors.value = colors
             painter.setLightOffset(lightOffset)
             painter.setSaturateOffset(saturateOffset)
         } catch (_: Throwable) {

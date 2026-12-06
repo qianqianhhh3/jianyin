@@ -47,7 +47,36 @@ class MediaSessionManager private constructor(context: Context) {
         fun onSeekTo(position: Long)
     }
 
+    /**
+     * 当前生效的控制回调。
+     *
+     * 赋值的同时推给正在运行的 AudioPlaybackService：Activity 重建后
+     * 新 ViewModel 的回调必须立刻生效，否则系统控件会一直打到旧的、已销毁的实例上。
+     */
     var controlCallback: MediaControlCallback? = null
+        set(value) {
+            field = value
+            AudioPlaybackService.applyControlCallback(value)
+        }
+
+    /** 回调代号，用于 Activity 退出时只解除自己挂上的那个回调。 */
+    private var callbackToken = 0L
+
+    /**
+     * 挂上控制回调并返回代号。旧的 Activity 销毁时不至于把新 Activity 的回调清掉。
+     */
+    @Synchronized
+    fun attachControlCallback(callback: MediaControlCallback): Long {
+        callbackToken += 1
+        controlCallback = callback
+        return callbackToken
+    }
+
+    @Synchronized
+    fun detachControlCallback(token: Long) {
+        if (token != callbackToken) return
+        controlCallback = null
+    }
 
     /**
      * 初始化：启动 AudioPlaybackService 并设置回调。
@@ -56,6 +85,8 @@ class MediaSessionManager private constructor(context: Context) {
     fun initialize() {
         if (isInitialized) {
             Log.d("MediaSession", "媒体会话已初始化，跳过重复初始化")
+            // 服务可能已被系统重建，重新把当前回调推过去
+            AudioPlaybackService.applyControlCallback(controlCallback)
             return
         }
 
@@ -69,7 +100,7 @@ class MediaSessionManager private constructor(context: Context) {
             }
 
             // 将 controlCallback 传递给 AudioPlaybackService
-            AudioPlaybackService.setControlCallback(appContext, controlCallback)
+            AudioPlaybackService.applyControlCallback(controlCallback)
             isInitialized = true
         } catch (e: Exception) {
             Log.e("MediaSession", "启动 AudioPlaybackService 失败", e)
