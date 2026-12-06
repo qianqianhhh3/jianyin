@@ -6,6 +6,7 @@
 
 **一个现代化的多平台音乐播放器**
 
+[![Version](https://img.shields.io/badge/版本-6.0.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
@@ -43,7 +44,11 @@
 - **多平台音乐支持** - 集成网易云音乐、Bilibili、本地音乐多平台播放
 - **现代化 UI** - 基于 Material Design 3 和 Jetpack Compose
 - **动态取色 (Material You)** - 基于 MaterialKolor 的动态主题配色
-- **后台播放** - 支持锁屏控制、通知栏控制和媒体会话
+- **后台播放** - 支持锁屏控制、通知栏控制和媒体会话，主界面单实例运行，后台挂起回前台不会叠加界面
+- **播放淡入淡出** - 播放、暂停与切歌时按等功率包络渐变音量，曲线（等功率/平滑/线性）与时长可调
+- **今日推荐 / 雷达歌单** - 首页个人日推与私人雷达按自然日缓存，离线时仍可继续播放
+- **心动模式** - 从今日推荐、个性化推荐与曲库中按比例随机选歌
+- **歌单变更同步** - 歌单内加歌删歌在进入歌单时批量推送，合并请求后同步到网易云歌单、B 站收藏夹与本地红心
 - **播放列表管理** - 创建、编辑、同步播放列表（支持 Bilibili 收藏夹同步）
 - **音乐下载与导入** - 支持在线下载和本地文件导入
 - **毛玻璃效果 (Haze)** - 精美的模糊视觉效果
@@ -57,6 +62,7 @@
 - **一言 (Hitokoto)** - 首页一言展示
 - **Bilibili 网页登录** - 支持 B 站账号登录获取高清音源
 - **网易云网页登录** - 支持网易云账号登录
+- **GitHub 更新通道** - 更新检查读取 GitHub Releases 的公告与安装包，直连与多个加速源自动测速选路
 
 ## 技术栈
 
@@ -86,6 +92,7 @@
 - **Media3 Session** - `androidx.media3:media3-session:1.3.0` 媒体会话管理
 - **Media3 UI** - `androidx.media3:media3-ui:1.3.0` 播放器 UI 组件
 - **AndroidX Media** - `androidx.media:media:1.7.0`
+- **音量包络** - 自研 `AudioFader`，基于时间驱动的等功率渐变为播放/暂停、切歌、焦点变化提供统一音量控制
 
 ### 网络与数据
 
@@ -152,6 +159,7 @@
 - **Gradle 9.0+** - 构建自动化
 - **AGP 8.13.0** - Android Gradle Plugin
 - **Kotlin Compose Plugin** - `org.jetbrains.kotlin.plugin.compose`
+- **JDK 21** - 编译与打包推荐版本（JDK 27 的 `jlink` 处理 `android-36` 的 `core-for-system-modules.jar` 会失败）
 
 ## 项目结构
 
@@ -165,6 +173,7 @@ jianyin/
 │   │   │   │   └── LocalMusicManager.kt          # 本地音乐管理
 │   │   │   ├── data/                             # 数据层
 │   │   │   │   ├── local/                        # 本地持久化存储
+│   │   │   │   │   ├── DailyFeedStore.kt         # 每日推荐 / 私人雷达缓存（按自然日）
 │   │   │   │   │   ├── DownloadSettingsStore.kt  # 下载设置存储
 │   │   │   │   │   ├── PlaybackStateStore.kt     # 播放状态存储
 │   │   │   │   │   ├── PlaylistDataStore.kt      # 播放列表存储
@@ -183,6 +192,7 @@ jianyin/
 │   │   │   │   ├── MusicStatsManager.kt          # 音乐统计管理器
 │   │   │   │   └── UserStatsManager.kt           # 用户统计管理器（启动天数/常听时段）
 │   │   │   ├── playback/                         # 播放模块
+│   │   │   │   ├── AudioFader.kt                 # 播放音量包络（等功率渐变）
 │   │   │   │   ├── AudioPlaybackService.kt       # 后台音频播放服务
 │   │   │   │   ├── BluetoothDisconnectReceiver.kt # 蓝牙断开广播接收器
 │   │   │   │   ├── DesktopLyricService.kt        # 桌面歌词悬浮窗服务
@@ -192,15 +202,23 @@ jianyin/
 │   │   │   │   ├── PlaybackMode.kt               # 播放模式定义
 │   │   │   │   └── PlayerHolder.kt               # 播放器持有者
 │   │   │   ├── sync/                             # 同步模块
+│   │   │   │   ├── LocalPlaylistMutationQueue.kt # 本地歌单增删队列
+│   │   │   │   ├── PlaylistChangeSync.kt         # 歌单变更批量同步
 │   │   │   │   ├── BiliPlaylistSyncManager.kt    # B站收藏夹同步管理器
 │   │   │   │   └── PlaylistSyncManager.kt        # 播放列表同步管理器
 │   │   │   ├── ui/                               # UI 层
+│   │   │   │   ├── components/
+│   │   │   │   │   ├── CirroPageMotion.kt        # “我的音乐”页面转场动画
+│   │   │   │   │   └── MorphingPlayPauseButton.kt # 变形播放/暂停按钮
 │   │   │   │   ├── shapes/
+│   │   │   │   │   ├── Md3ShapeMorph.kt          # M3 形状形变工具
 │   │   │   │   │   └── MaterialStarShape.kt      # Material 风格星形组件
 │   │   │   │   ├── view/
 │   │   │   │   │   ├── BgEffectPainter.kt        # AGSL 着色器管理器
 │   │   │   │   │   └── ShaderBackground.kt       # 流光着色器背景 Composable
 │   │   │   │   ├── BiliWebLoginActivity.kt       # B站网页登录页
+│   │   │   │   ├── AboutScreen.kt                # 关于页（GitHub 开发者信息）
+│   │   │   │   ├── CollectionDetailPages.kt      # 收藏详情页
 │   │   │   │   ├── HomeScreen.kt                 # 首页
 │   │   │   │   ├── LyricReveal.kt                # 歌词逐字显示组件（含光晕动画）
 │   │   │   │   ├── MainActivity.kt               # 主 Activity（应用入口）
@@ -209,6 +227,7 @@ jianyin/
 │   │   │   │   ├── MyMusicScreenV2.kt            # 我的音乐页面 V2
 │   │   │   │   ├── OnboardingScreen.kt           # 引导页（含 Konfetti 彩纸特效）
 │   │   │   │   ├── SearchScreen.kt               # 搜索页面
+│   │   │   │   ├── SettingsDialogs.kt            # 全部设置弹窗（含淡入淡出）
 │   │   │   │   ├── Theme.kt                      # 主题定义
 │   │   │   │   └── ThemeColorUtil.kt             # 主题颜色工具
 │   │   │   ├── util/                             # 设备兼容工具
@@ -223,6 +242,8 @@ jianyin/
 │   │   │   │   └── MusicViewModel.kt             # 音乐播放视图模型
 │   │   │   ├── worker/                           # 后台任务
 │   │   │   │   ├── FirstDayDialog.kt             # 里程碑庆祝弹窗（通用，带 Konfetti 特效）
+│   │   │   │   ├── GitHubPeople.kt               # GitHub 开发者/贡献者信息
+│   │   │   │   ├── GitHubRouting.kt              # GitHub 直连与加速源测速路由
 │   │   │   │   ├── KeepAliveWorker.kt            # 保活 Worker
 │   │   │   │   ├── VersionChecker.kt             # 版本检查器
 │   │   │   │   └── VersionUpdateDialog.kt        # 版本更新弹窗
@@ -300,7 +321,7 @@ jianyin/
 
 - **Android Studio** - Hedgehog (2023.1.1) 或更高版本
 - **Gradle** - 9.0 或更高版本
-- **JDK** - 17 或更高版本
+- **JDK** - 21（`jlink` 处理 `android-36` 的系统模块时，JDK 27 会失败）
 - **Android SDK** - API Level 30 或更高版本 (compileSdk 36)
 
 ### 克隆项目
@@ -332,6 +353,9 @@ cd jianyin
 ./gradlew installDebug
 ```
 
+> 如果本机默认 JDK 不是 21，可在命令后追加 `-Dorg.gradle.java.home=/path/to/jdk-21`，
+> 或直接写入 `gradle.properties`。
+
 ### 项目模块说明
 
 | 模块 | 说明 |
@@ -348,6 +372,7 @@ cd jianyin
 - 使用搜索功能查找歌曲
 - 点击播放按钮开始播放
 - 使用迷你播放器控制播放
+- 通知栏、锁屏与蓝牙耳机按键均可控制播放
 - 支持 Bilibili 分 P 视频音频播放
 
 ### 管理播放列表
@@ -373,6 +398,24 @@ cd jianyin
 - 在设置中选择备份
 - 选择备份内容（播放列表、设置等）
 - 恢复数据时选择备份文件
+
+### 播放淡入淡出
+
+设置 → 歌曲淡入淡出：
+
+- **启用** 后播放、暂停、切歌、音频焦点切换都走音量包络，不再硬切
+- **时长** 100ms ~ 3000ms，默认 500ms
+- **曲线** 三选一，默认等功率：
+  - **等功率**：能量线性过渡，中点 -3dB，听感上音量匀速变化
+  - **平滑**：smoothstep 时间映射，首尾过渡更柔和
+  - **线性**：音量幅度直接线性变化
+- 从暂停恢复、淡出途中再次点播放，都会从当前实际音量继续，不会跳变或爆音
+
+### 检查更新
+
+- 更新检查读取 GitHub Releases：公告取最新正式版本的说明，安装包优先取 Release 资产中的 `.apk`
+- 公告正文按纯文本展示，支持 Markdown 语法但不做渲染
+- 网络走直连 + 多个 GitHub 加速源，按延迟自动选路并缓存 6 小时，失败按排名回退
 
 ### 主题设置
 
@@ -464,6 +507,24 @@ chore: 构建/工具相关
 - QQ交流群: 1082723263
 - GitHub: [@qianqianhhh3](https://github.com/qianqianhhh3)
 
+## 更新日志
+
+### 6.0.0
+
+- **播放淡入淡出重写**：音量包络改为按真实时间驱动的等功率曲线，新增平滑 / 线性可选，设置里可调时长与曲线；修复关闭开关后音量卡在 0、淡出被打断后音量残留的问题
+- **修复后台重载叠加双界面**：主界面改为单实例启动，从桌面、通知、最近任务进入都会复用同一实例
+- **修复系统媒体控件失效**：控制回调可实时下发到运行中的播放服务，通知栏、锁屏、耳机按键恢复可用；播放/暂停改为幂等的明确意图，不再依赖瞬时状态
+- **首页**：今日推荐与私人雷达按自然日缓存，离线可继续播放
+- **歌单**：歌单内加删歌在进入歌单时批量同步到网易云、B 站与本地红心
+- **关于页**：开发者与贡献者信息改为从 GitHub 实时获取，带加速源
+- **设置**：移除「本地音乐歌词来源」与「默认音乐打开方式」入口，沿用已保存的设置（默认内嵌歌词 / 系统默认）
+
+### 5.8.4
+
+- 新增淡入淡出时长设置
+- 歌单排序
+- 重新设计引导页 UI
+
 ## 许可证
 
 本项目采用 GPL-3.0 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情
@@ -529,6 +590,7 @@ chore: 构建/工具相关
 ### 参考项目
 
 - [NeriPlayer](https://github.com/cwuom/NeriPlayer) - 多平台音视频聚合流媒体播放器，本项目 API 实现参考了该项目
+- [MeloX](https://github.com/MeloX-Third/MeloX-Android) - 播放淡入淡出包络与 GitHub 加速源路由的参考实现
 - [ImageToolbox](https://github.com/T8RIN/ImageToolbox) - 彩纸特效 (Konfetti) 实现参考
 
 ## 联系方式
