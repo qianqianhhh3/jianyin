@@ -31,9 +31,9 @@
 
 <div align="center">
 
-| 首页 | 搜索 | 全屏播放器 |
-|:---:|:---:|:---:|
-| <img src="images/screenshot_home.jpg" width="250" alt="首页"> | <img src="images/screenshot_search.jpg" width="250" alt="搜索"> | <img src="images/screenshot_player.jpg" width="250" alt="全屏播放器"> |
+| 首页 | 搜索 | 全屏播放器 | 歌词 |
+|:---:|:---:|:---:|:---:|
+| <img src="images/screenshot_home.jpg" width="250" alt="首页"> | <img src="images/screenshot_search.jpg" width="250" alt="搜索"> | <img src="images/screenshot_player.jpg" width="250" alt="全屏播放器"> | <img src="images/screenshot_lrc.jpg" width="250" alt="歌词"> |
 
 | 资料库 | 播放列表 | 设置 |
 |:---:|:---:|:---:|
