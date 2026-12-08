@@ -27,15 +27,17 @@
 
 ## 应用截图
 
+截图取自真机（realme RMX8899，Android 15，1080×2772）。
+
 <div align="center">
 
-| 首页 | 搜索 | 播放器 | 歌词 |
-|:---:|:---:|:---:|:---:|
-| <img src="images/screenshot_home.jpg" width="250" alt="首页"> | <img src="images/screenshot_search.jpg" width="250" alt="搜索"> | <img src="images/screenshot_player.jpg" width="250" alt="播放器"> | <img src="images/screenshot_lrc.jpg" width="250" alt="歌词"> |
-
-| 音乐库 | 播放列表 | 设置 |
+| 首页 | 搜索 | 全屏播放器 |
 |:---:|:---:|:---:|
-| <img src="images/screenshot_library.jpg" width="250" alt="音乐库"> | <img src="images/screenshot_playlist.jpg" width="250" alt="播放列表"> | <img src="images/screenshot_settings.jpg" width="250" alt="设置"> |
+| <img src="images/screenshot_home.jpg" width="250" alt="首页"> | <img src="images/screenshot_search.jpg" width="250" alt="搜索"> | <img src="images/screenshot_player.jpg" width="250" alt="全屏播放器"> |
+
+| 资料库 | 播放列表 | 设置 |
+|:---:|:---:|:---:|
+| <img src="images/screenshot_library.jpg" width="250" alt="资料库"> | <img src="images/screenshot_playlist.jpg" width="250" alt="播放列表"> | <img src="images/screenshot_settings.jpg" width="250" alt="设置"> |
 
 </div>
 
