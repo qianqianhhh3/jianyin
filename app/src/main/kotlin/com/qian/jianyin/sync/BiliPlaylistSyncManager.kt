@@ -1,12 +1,25 @@
 package com.qian.jianyin
 
 import android.content.Context
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import com.qian.jianyin.bili.BiliApi
 import com.qian.jianyin.bili.BiliClient
+
+/** 展开分 p 时的并发上限：每个视频一次 getVideoInfo，串行拉几百个太慢，开太多会被限流 */
+private const val BiliExpandConcurrency = 6
 
 object BiliPlaylistSyncManager {
     private val gson = Gson()
@@ -16,18 +29,13 @@ object BiliPlaylistSyncManager {
             val biliApi = BiliApi.getInstance(context)
             val folders = biliApi.getUserFavFolders()
 
+            // 全量同步（含歌曲）走和进歌单同一条 缓存 + 并发 的路径
             val playlists = folders.map { folder ->
-                val songs = biliApi.getFavFolderItems(folder.id)
-                // 展开分p视频
-                val expandedSongs = mutableListOf<Song>()
-                songs.forEach { item ->
-                    expandedSongs.addAll(expandMultiPageVideo(biliApi, item))
-                }
                 UserSyncedPlaylist(
                     id = "bili_${folder.id}",
                     name = folder.name,
                     coverPic = resolveFolderCover(biliApi, folder),
-                    songs = expandedSongs
+                    songs = fetchPlaylistItems(context, folder.id).orEmpty()
                 )
             }
             playlists
@@ -78,19 +86,117 @@ object BiliPlaylistSyncManager {
         }
     }
 
-    suspend fun fetchPlaylistItems(context: Context, mediaId: Long): List<Song>? = withContext(Dispatchers.IO) {
+    /**
+     * 一个收藏夹的歌曲（分 p 视频会展开）。
+     *
+     * 慢的地方本来有两处：分页串行、以及**每个视频单独请求一次 getVideoInfo 展开分 p**。
+     * 现在分页并发在 [BiliApi.getFavFolderItems] 里做，分 p 展开也并发、并且按 bvid 缓存
+     * （分 p 几乎不变，所以第二次之后只剩「收藏夹分页」这点网络活）。
+     *
+     * 注意这里**不做「命中缓存就直接返回」**：页面本身会先把上次的歌曲铺上去秒开，
+     * 网络这层必须在后台真拉一次 —— 否则刚在 B 站收藏的新视频要等缓存过期才出现。
+     * 缓存只用来在网络失败时兜底。
+     */
+    suspend fun fetchPlaylistItems(
+        context: Context,
+        mediaId: Long,
+        @Suppress("UNUSED_PARAMETER") forceRefresh: Boolean = false
+    ): List<Song>? = withContext(Dispatchers.IO) {
         try {
             val biliApi = BiliApi.getInstance(context)
             val items = biliApi.getFavFolderItems(mediaId)
-            // 展开分p视频
-            val expandedSongs = mutableListOf<Song>()
-            items.forEach { item ->
-                expandedSongs.addAll(expandMultiPageVideo(biliApi, item))
+            // 分 p 信息按 bvid 长期缓存：一个视频的分 p 几乎不会变，
+            // 缓存住之后重新进收藏夹只剩「收藏夹分页」这点网络活
+            val pagesCache = ConcurrentHashMap(loadPagesCache(context))
+            // 展开分 p：每个视频一次请求，串行的话 200 个视频要等好几十秒
+            val permits = Semaphore(BiliExpandConcurrency)
+            val expandedSongs = coroutineScope {
+                items
+                    .map { item ->
+                        async {
+                            permits.withPermit {
+                                expandMultiPageVideo(biliApi, item, pagesCache)
+                            }
+                        }
+                    }
+                    .awaitAll()
+                    .flatten()
             }
+            savePagesCache(context, pagesCache)
+            writeCache(context, mediaId, expandedSongs)
+            Log.d("BiliPlaylistSync", "收藏夹 $mediaId 拉取完成：${expandedSongs.size} 首")
             expandedSongs
         } catch (e: Exception) {
             e.printStackTrace()
+            // 网络挂了就先拿缓存顶一下，别让页面空着
+            readCache(context, mediaId, ignoreExpiry = true)
+        }
+    }
+
+    // ===== 收藏夹歌曲缓存（按收藏夹一个 json，带时间戳） =====
+
+    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
+    private fun cacheFile(context: Context, mediaId: Long): File =
+        File(File(context.filesDir, "bili_fav_cache").apply { mkdirs() }, "$mediaId.json")
+
+    private fun readCache(
+        context: Context,
+        mediaId: Long,
+        ignoreExpiry: Boolean = false
+    ): List<Song>? {
+        return try {
+            val file = cacheFile(context, mediaId)
+            if (!file.exists()) return null
+            val root = JSONObject(file.readText())
+            val savedAt = root.optLong("ts", 0L)
+            if (!ignoreExpiry && System.currentTimeMillis() - savedAt > CACHE_TTL_MS) return null
+            val arr = root.optJSONArray("songs") ?: return null
+            val songs = gson.fromJson<List<Song>>(
+                arr.toString(),
+                object : TypeToken<List<Song>>() {}.type
+            )
+            songs.takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
             null
+        }
+    }
+
+    private fun writeCache(context: Context, mediaId: Long, songs: List<Song>) {
+        try {
+            val root = JSONObject()
+                .put("ts", System.currentTimeMillis())
+                .put("songs", JSONArray(gson.toJson(songs)))
+            cacheFile(context, mediaId).writeText(root.toString())
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    /** 手动同步时把缓存清掉，保证拉的是最新的 */
+    fun clearCache(context: Context) {
+        runCatching {
+            File(context.filesDir, "bili_fav_cache").listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    // ===== 视频分 p 缓存：bvid -> pages，长期有效（分 p 基本不会变） =====
+
+    private fun loadPagesCache(context: Context): Map<String, List<BiliClient.VideoPage>> =
+        runCatching {
+            val file = File(context.filesDir, "bili_video_pages.json")
+            if (!file.exists()) return@runCatching emptyMap()
+            val type = object : TypeToken<Map<String, List<BiliClient.VideoPage>>>() {}.type
+            gson.fromJson<Map<String, List<BiliClient.VideoPage>>>(file.readText(), type)
+                ?: emptyMap()
+        }.getOrDefault(emptyMap())
+
+    private fun savePagesCache(
+        context: Context,
+        cache: Map<String, List<BiliClient.VideoPage>>
+    ) {
+        runCatching {
+            File(context.filesDir, "bili_video_pages.json").writeText(gson.toJson(cache))
         }
     }
     
@@ -100,25 +206,28 @@ object BiliPlaylistSyncManager {
      */
     private suspend fun expandMultiPageVideo(
         biliApi: BiliApi,
-        item: BiliClient.FavResourceItem
+        item: BiliClient.FavResourceItem,
+        pagesCache: MutableMap<String, List<BiliClient.VideoPage>>
     ): List<Song> {
         return try {
-            val videoInfo = biliApi.getVideoInfo(item.bvid)
-            val pages = videoInfo.pages
-            
-            // 添加调试日志
-            android.util.Log.d("BiliPlaylistSync", "处理视频: ${item.bvid}, 标题: ${item.title}, 分p数量: ${pages.size}")
-            
+            // 分 p 列表缓存过就直接用：不再为每首歌单独发一次请求
+            val cachedPages = pagesCache[item.bvid]
+            val videoInfo = if (cachedPages == null) biliApi.getVideoInfo(item.bvid) else null
+            val pages = cachedPages ?: videoInfo?.pages.orEmpty()
+            if (cachedPages == null && pages.isNotEmpty()) {
+                pagesCache[item.bvid] = pages
+            }
+            val cover = videoInfo?.pic ?: item.pic
+
             if (pages.size > 1) {
                 // 分p视频，为每个分p创建单独的Song
-                android.util.Log.d("BiliPlaylistSync", "发现分p视频，展开为 ${pages.size} 个单独播放项")
                 pages.map { page ->
                     Song(
                         id = "${item.bvid}_${page.cid}",
                         name = "${item.title} - ${page.part}",
                         artist = item.owner,
                         url = "",
-                        pic = videoInfo.pic,
+                        pic = cover,
                         isBiliVideo = true,
                         bvid = item.bvid,
                         cid = page.cid,
@@ -131,7 +240,6 @@ object BiliPlaylistSyncManager {
                 }
             } else {
                 // 非分p视频，保持原样
-                android.util.Log.d("BiliPlaylistSync", "非分p视频，保持原样")
                 listOf(Song(
                     id = item.bvid,
                     name = item.title,

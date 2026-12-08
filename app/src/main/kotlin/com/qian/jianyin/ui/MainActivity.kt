@@ -1,27 +1,62 @@
 package com.qian.jianyin
 
-import android.os.Bundle
+import com.qian.jianyin.ui.components.CirroPageStack
+import com.qian.jianyin.ui.components.cirroPage
+
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.rememberMochiNavigator
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -29,150 +64,139 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Shape
-import com.qian.jianyin.ui.CollectionDetailPage
-import com.qian.jianyin.ui.CollectionTarget
-import com.qian.jianyin.ui.components.MorphingPlayPauseButton
-import com.qian.jianyin.ui.shapes.PlayButtonShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.*
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.util.UnstableApi
+import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
-import coil.ImageLoader
-import coil.request.SuccessResult
 import coil.decode.GifDecoder
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.qian.jianyin.CacheManager
+import com.qian.jianyin.DownloadSettingsStore
+import com.qian.jianyin.FirstDayDialog
+import com.qian.jianyin.HomePlaylistInfo
+import com.qian.jianyin.OnboardingManager
+import com.qian.jianyin.OnboardingScreen
+import com.qian.jianyin.PermissionCheck
+import com.qian.jianyin.PermissionManager
+import com.qian.jianyin.PlaybackSettingsStore
+import com.qian.jianyin.PlaylistDataStore
+import com.qian.jianyin.PlaylistQueueItem
+import com.qian.jianyin.PlaylistSyncManager
+import com.qian.jianyin.ProgressBarStyle
+import com.qian.jianyin.R
 import com.qian.jianyin.SongSource
+import com.qian.jianyin.UserSyncedPlaylist
+import com.qian.jianyin.VersionChecker
+import com.qian.jianyin.VersionUpdate
+import com.qian.jianyin.VersionUpdateDialog
+import com.qian.jianyin.bili.BiliWebLoginHelper
 import com.qian.jianyin.netease.NeteaseAlbumDetail
 import com.qian.jianyin.netease.NeteaseArtistDetail
 import com.qian.jianyin.netease.NeteaseSongSearchResult
 import com.qian.jianyin.netease.api.NeteaseApiService
-import com.qian.jianyin.ProgressBarStyle
-import com.qian.jianyin.PlaylistQueueItem
-import com.qian.jianyin.PlaylistDataStore
-import com.qian.jianyin.UserSyncedPlaylist
-import com.qian.jianyin.PlaylistSyncManager
-import com.qian.jianyin.HomePlaylistInfo
-import kotlin.math.cos
-import kotlin.math.sin
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.activity.BackEventCompat
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
-import com.qian.jianyin.ui.view.ShaderBackground
-import android.util.Log
-import android.app.Activity
-import android.view.Window
-import android.graphics.Color as AndroidColor
-import android.graphics.drawable.BitmapDrawable
-import android.widget.Toast
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import android.content.Intent
-import android.content.Context
-import java.io.File
-import com.qian.jianyin.OnboardingManager
-import com.qian.jianyin.OnboardingScreen
 import com.qian.jianyin.playback.AudioPlaybackService
-import com.qian.jianyin.HitokotoManager
-import com.qian.jianyin.PermissionManager
-import com.qian.jianyin.PermissionCheck
-import com.qian.jianyin.VersionChecker
-import com.qian.jianyin.VersionUpdate
-import com.qian.jianyin.VersionUpdateDialog
-import com.qian.jianyin.FirstDayDialog
-import com.qian.jianyin.DownloadSettingsStore
-import com.qian.jianyin.CacheManager
-import com.qian.jianyin.PlaybackSettingsStore
-import com.qian.jianyin.util.VibrationManager
-import com.qian.jianyin.ui.JianYinTheme
 import com.qian.jianyin.playback.DesktopLyricService
 import com.qian.jianyin.playback.DesktopLyricSettings
-import com.qian.jianyin.bili.BiliWebLoginHelper
-import androidx.media3.common.util.UnstableApi
+import com.qian.jianyin.ui.JianYinTheme
+import com.qian.jianyin.ui.components.CirroPlayerMotion
+import com.qian.jianyin.ui.components.MorphingPlayPauseButton
+import com.qian.jianyin.ui.shapes.PlayButtonShape
+import com.qian.jianyin.ui.view.ShaderBackground
+import com.qian.jianyin.util.VibrationManager
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
-import com.qian.jianyin.R
-import androidx.compose.ui.res.painterResource
+import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.list.MochiListLeadingStyle
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.animateMochiColorScheme
+import ui.feice.mochi.theme.defaultTextStyles
+
+
+
 
 private fun getRandomPlaceholderId(): Int {
     val ids = listOf(R.drawable.miku_1, R.drawable.miku_2, R.drawable.miku_3, R.drawable.miku_4, R.drawable.miku_5, R.drawable.miku_6, R.drawable.miku_7, R.drawable.miku_8, R.drawable.miku_9)
@@ -226,6 +250,8 @@ class MainActivity : ComponentActivity() {
     private var viewModel: MusicViewModel? = null
     // 待处理的音频 URI（viewModel 初始化前收到）
     private var pendingAudioUri: Uri? = null
+    // 引导页里登录了网易云：那时 ViewModel 还没建，歌单同步等它起来再补一次
+    private var pendingNeteaseSyncAfterOnboarding = false
     // 用于 B 站登录的 ActivityResultLauncher
     private lateinit var biliLoginLauncher: androidx.activity.result.ActivityResultLauncher<android.content.Intent>
     // 用于网易云登录的 ActivityResultLauncher
@@ -411,17 +437,20 @@ class MainActivity : ComponentActivity() {
             .components {
                 add(coil.decode.GifDecoder.Factory())
             }
+            // 图片内存缓存按字节封顶。默认是堆上限的 25%，叠加 GIF 帧缓存后，
+            // 长时间刷歌单会留下几百 MB 位图（像素在 native heap），
+            // 用不到的时候照样被压进 zram，还拖累整个进程的内存水位。
+            .memoryCache {
+                coil.memory.MemoryCache.Builder(this)
+                    .maxSizeBytes(24 * 1024 * 1024)
+                    .build()
+            }
             .build()
         coil.Coil.setImageLoader(imageLoader)
         
         // MediaSessionManager 由 MusicViewModel 初始化，回调在 setContent 内部设置
         startAudioPlaybackService(this)
         
-        // 启动时获取一言
-        lifecycleScope.launch {
-            HitokotoManager.getHitokotoAndShow(this@MainActivity)
-        }
-
         // 旧版公共下载目录缓存迁移到应用私有目录（内部已切 IO 线程）
         lifecycleScope.launch {
             CacheManager.migrateLegacyCache(this@MainActivity)
@@ -439,6 +468,17 @@ class MainActivity : ComponentActivity() {
             DownloadSettingsStore.initVibrationEnabled(context)
             val onboardingManager = remember { OnboardingManager(context) }
             val isFirstLaunch = remember { mutableStateOf(onboardingManager.isFirstLaunch()) }
+
+            // 调试用：不是首次启动也想看引导，就带参数启动（参数值是起始页 0–7）
+            //   adb shell am start -n com.qian.jianyin/.MainActivity --es onboarding 0
+            val debugOnboardingPage = if (com.qian.jianyin.BuildConfig.DEBUG) {
+                (context as? android.app.Activity)?.intent
+                    ?.getStringExtra("onboarding")
+                    ?.toIntOrNull()
+                    ?.coerceIn(0, 7)
+            } else {
+                null
+            }
             
             // 版本更新相关状态
             val showVersionUpdateDialog = remember { mutableStateOf(false) }
@@ -457,15 +497,47 @@ class MainActivity : ComponentActivity() {
             val showYearDialog = remember { mutableStateOf(isYearMilestone) }
             
             JianYinTheme {
-                if (isFirstLaunch.value) {
-                    OnboardingScreen(onComplete = {
-                        onboardingManager.markAsCompleted()
-                        isFirstLaunch.value = false
-                    })
+                // 首次启动走完整引导；条款升版的老用户只补「确认条款」那一步，不再重复问音质 / 主题
+                val needsOnboarding = remember {
+                    mutableStateOf(
+                        debugOnboardingPage != null ||
+                            onboardingManager.isFirstLaunch() ||
+                            onboardingManager.needsPolicyConsent()
+                    )
+                }
+                if (needsOnboarding.value) {
+                    OnboardingScreen(
+                        onComplete = {
+                            onboardingManager.markAsCompleted()
+                            pendingNeteaseSyncAfterOnboarding =
+                                com.qian.jianyin.netease.api.NeteaseApiService.isLoggedIn
+                            isFirstLaunch.value = false
+                            needsOnboarding.value = false
+                        },
+                        startPage = when {
+                            debugOnboardingPage != null -> debugOnboardingPage
+                            onboardingManager.isFirstLaunch() -> 0
+                            else -> OnboardingManager.PAGE_PRIVACY
+                        },
+                        onNeteaseLogin = { startNeteaseLogin() }
+                    )
                 } else {
                     val vm: MusicViewModel = viewModel() // 获取 ViewModel 实例
                     // 保存 ViewModel 引用到成员变量
                     viewModel = vm
+
+                    // 引导阶段登录的网易云：这里补一次歌单同步，登录完回来就能看到自己的歌单
+                    LaunchedEffect(Unit) {
+                        if (pendingNeteaseSyncAfterOnboarding &&
+                            com.qian.jianyin.netease.api.NeteaseApiService.isLoggedIn
+                        ) {
+                            pendingNeteaseSyncAfterOnboarding = false
+                            val synced = vm.syncNeteaseUserPlaylists()
+                            if ((synced?.size ?: 0) > 0) {
+                                Log.d("Onboarding", "引导登录后同步到 ${synced?.size} 个歌单")
+                            }
+                        }
+                    }
 
     // 处理待播放的音频 URI
                     LaunchedEffect(Unit) {
@@ -513,6 +585,26 @@ class MainActivity : ComponentActivity() {
                     
                     // 版本检查
                     LaunchedEffect(Unit) {
+                        // 调试用假数据：adb shell am start -n com.qian.jianyin/.MainActivity --es demo_update 1
+                        // 直接看更新提示弹窗的样式，不去打 GitHub
+                        val demoTag = if (com.qian.jianyin.BuildConfig.DEBUG) {
+                            (context as? android.app.Activity)?.intent?.getStringExtra("demo_update")
+                        } else {
+                            null
+                        }
+                        if (demoTag != null) {
+                            versionUpdate.value = VersionUpdate(
+                                versionCode = 999,
+                                versionName = "6.2.0-demo",
+                                updateLog = "资料库页上线：我喜欢的 / 播放列表 / bilibili 三个入口，" +
+                                    "最近最爱按播放次数摊开。\n" +
+                                    "设置页整页改用 mochi 组件，账号管理、全屏播放器、音质都拆成二级页。\n" +
+                                    "弹窗统一换成 mochi 的玻璃面板，下载位置与备份恢复同上。",
+                                downloadUrl = "https://github.com/qianqianhhh3/jianyin/releases"
+                            )
+                            showVersionUpdateDialog.value = true
+                            return@LaunchedEffect
+                        }
                         val versionChecker = VersionChecker(context)
                         val update = versionChecker.checkForUpdates()
                         if (update != null) {
@@ -714,6 +806,8 @@ class MainActivity : ComponentActivity() {
             lyrics?.let {
                 DesktopLyricService.updateLyric(it, index)
             }
+            // 补一次封面：自动取色需要知道当前这首长什么样
+            DesktopLyricService.updateSongCover(viewModel?.currentSong?.value?.pic)
         } catch (e: Exception) {
             Log.e("DesktopLyric", "启动桌面歌词服务失败", e)
             Toast.makeText(this, "启动桌面歌词失败", Toast.LENGTH_SHORT).show()
@@ -800,6 +894,13 @@ fun toggleDesktopLyric(
  */
 @Composable
 fun MusicSlider(vm: MusicViewModel) {
+    // 进度条只在播放页可见时才值得 250ms 的位置快照；离开页面这里一撤，
+    // ViewModel 的 ticker 立刻退回 1s，后台放歌不再空转主线程。
+    DisposableEffect(Unit) {
+        vm.attachPositionConsumer()
+        onDispose { vm.detachPositionConsumer() }
+    }
+
     val pos = vm.currentPosition.longValue.toFloat()
     val total = vm.totalDuration.longValue.coerceAtLeast(1L).toFloat()
     val colorScheme = MaterialTheme.colorScheme
@@ -942,24 +1043,92 @@ private fun ProgressStyleOption(
  */
 @Composable
 private fun QueuePage(vm: MusicViewModel) {
+    // 队列是 SnapshotStateList，这里直接读它：删一项、拖一下都立刻重组，不能再 remember 缓存成快照
     val queue = vm.playQueue
     val current = vm.currentSong.value
-    val currentIndex = remember(queue, current) {
-        if (current == null) -1 else queue.indexOfFirst { it == current }
-    }
+    val currentIndex = if (current == null) -1 else queue.indexOfFirst { it == current }
     val listState = rememberLazyListState()
-    LaunchedEffect(currentIndex, queue.size) {
-        if (currentIndex > 0 && queue.isNotEmpty()) {
-            runCatching { listState.scrollToItem(currentIndex) }
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // 历史按播放先后排：越早的越靠上，上一个播过的紧挨当前曲、在历史段最下面
+    val historyCount = currentIndex.coerceAtLeast(0)
+    val upcomingStart = if (currentIndex < 0) 0 else currentIndex
+    val keys = queueKeys(queue)
+
+    // 长按拖动排序：只在「继续播放」段生效（历史段的顺序是既定播放记录，不参与重排）
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var dragStepPx by remember { mutableFloatStateOf(0f) }
+
+    fun rowKey(songKey: String) = "queue_$songKey"
+
+    fun startDrag(songKey: String) {
+        // 列表还在自己滚（手指刚滑完、或者在惯性里）时不进拖动，避免滑动被误判成长按
+        if (listState.isScrollInProgress) return
+        val index = keys.indexOf(songKey)
+        if (index < upcomingStart) return
+        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey(songKey) }
+        dragStepPx = ((row?.size ?: 0) + with(density) { 2.dp.toPx() }).takeIf { it > 0f }
+            ?: with(density) { 62.dp.toPx() }
+        draggingKey = songKey
+        dragIndex = index
+        dragOffset = 0f
+        // 长按进入拖动才给一次确认触感
+        VibrationManager.mediumTap(context)
+    }
+
+    fun dragBy(deltaY: Float) {
+        val songKey = draggingKey ?: return
+        dragOffset += deltaY
+        // 跨过整行就换位：一次拖动可能连跨好几行
+        while (true) {
+            val steps = (dragOffset / dragStepPx).toInt()
+            if (steps == 0) break
+            val from = dragIndex.coerceAtLeast(upcomingStart)
+            val to = (from + steps).coerceIn(upcomingStart, queue.lastIndex)
+            if (to == from) {
+                dragOffset = 0f
+                break
+            }
+            vm.moveQueueItem(from, to)
+            dragIndex = to
+            dragOffset -= (to - from) * dragStepPx
+        }
+        // 拖到列表上下边缘时跟着滚，不然队列一长就拖不到远处
+        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey(songKey) } ?: return
+        val info = listState.layoutInfo
+        val rowTop = row.offset + dragOffset
+        val rowBottom = rowTop + row.size
+        val scroll = when {
+            rowBottom > info.viewportEndOffset -> (rowBottom - info.viewportEndOffset).coerceAtMost(36.dp.value * density.density)
+            rowTop < info.viewportStartOffset -> (rowTop - info.viewportStartOffset).coerceAtLeast(-36.dp.value * density.density)
+            else -> 0f
+        }
+        if (scroll != 0f) {
+            scope.launch { listState.scrollBy(scroll) }
         }
     }
 
-    // 历史按倒序展示，最近播过的排在最上面
-    val history = remember(queue, currentIndex) {
-        if (currentIndex <= 0) emptyList() else queue.take(currentIndex).reversed()
+    fun endDrag() {
+        if (draggingKey != null) VibrationManager.lightTap(context)
+        draggingKey = null
+        dragIndex = -1
+        dragOffset = 0f
     }
-    val upcoming = remember(queue, currentIndex) {
-        if (currentIndex < 0) queue else queue.drop(currentIndex)
+
+    // 切歌时把当前曲带回视野；拖动排序过程中不跟着跳
+    LaunchedEffect(current?.id ?: current?.url) {
+        if (draggingKey == null && currentIndex >= 0 && queue.isNotEmpty()) {
+            // 当前曲在列表里的位置要算上「播放历史」「继续播放」两个分段标题；
+            // 再往下压一点，让上面还能露出上一首，不至于顶到状态栏
+            val headers = if (historyCount > 0) 2 else 0
+            val target = (currentIndex + headers).coerceAtLeast(0)
+            val pushDown = -with(density) { 56.dp.toPx() }.toInt()
+            runCatching { listState.scrollToItem(target, scrollOffset = pushDown) }
+        }
     }
 
     Column(
@@ -977,32 +1146,67 @@ private fun QueuePage(vm: MusicViewModel) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(top = 20.dp, bottom = 20.dp)
         ) {
-            if (history.isNotEmpty()) {
+            if (historyCount > 0) {
                 item(key = "header_history") {
-                    QueueSectionHeader("播放历史", "${history.size} 首")
+                    QueueSectionHeader("播放历史", "$historyCount 首")
                 }
-                itemsIndexed(history, key = { index, s -> "history_${index}_${s.id.ifBlank { s.url }}" }) { _, s ->
+                items(count = historyCount, key = { "history_" + keys[it] }) { index ->
+                    val song = queue[index]
                     QueuePageRow(
-                        song = s,
+                        song = song,
                         isCurrent = false,
-                        onClick = { playQueueSong(vm, s) },
-                        onRemove = { vm.removeFromQueue(s) }
+                        onClick = { playQueueSong(vm, song) },
+                        onRemove = { vm.removeFromQueue(song) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
             item(key = "header_upcoming") {
-                QueueSectionHeader("继续播放", "${upcoming.size} 首")
+                QueueSectionHeader("继续播放", "${queue.size - upcomingStart} 首")
             }
-            itemsIndexed(upcoming, key = { index, s -> "queue_${index}_${s.id.ifBlank { s.url }}" }) { _, s ->
-                val isPlayingRow = s == current
+            items(count = queue.size - upcomingStart, key = { rowKey(keys[upcomingStart + it]) }) { offset ->
+                val index = upcomingStart + offset
+                val song = queue[index]
+                val songKey = keys[index]
+                val isDragging = songKey == draggingKey
                 QueuePageRow(
-                    song = s,
-                    isCurrent = isPlayingRow,
-                    onClick = { playQueueSong(vm, s) },
-                    onRemove = { vm.removeFromQueue(s) }
+                    song = song,
+                    isCurrent = index == currentIndex,
+                    onClick = { playQueueSong(vm, song) },
+                    onRemove = { vm.removeFromQueue(song) },
+                    modifier = Modifier
+                        .animateItem()
+                        .zIndex(if (isDragging) 1f else 0f),
+                    isDragging = isDragging,
+                    dragOffsetY = if (isDragging) dragOffset else 0f,
+                    dragModifier = Modifier.pointerInput(songKey) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { startDrag(songKey) },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragBy(amount.y)
+                            },
+                            onDragEnd = { endDrag() },
+                            onDragCancel = { endDrag() }
+                        )
+                    }
                 )
             }
         }
+    }
+}
+
+/**
+ * 队列每首歌的稳定 key：同一首歌在队列里出现多次也能区分（按出现次序编号）。
+ * 用绝对索引当 key 的话，删一项后面所有行都会重建，滑出动画和滚动位置全乱。
+ */
+private fun queueKeys(queue: List<Song>): List<String> {
+    val seen = HashMap<String, Int>()
+    return queue.map { song ->
+        val base = song.id.ifBlank { song.url }
+        val n = (seen[base] ?: 0) + 1
+        seen[base] = n
+        "$base#$n"
     }
 }
 
@@ -1058,17 +1262,33 @@ private fun QueuePageRow(
     song: Song,
     isCurrent: Boolean,
     onClick: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    dragModifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                // 拖动中的行跟手位移，并略微抬起
+                translationY = dragOffsetY
+                val lifting = if (isDragging) 1.02f else 1f
+                scaleX = lifting
+                scaleY = lifting
+            }
+            .shadow(if (isDragging) 12.dp else 0.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                else Color.Transparent
+                when {
+                    isDragging -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    else -> Color.Transparent
+                }
             )
             .clickable(onClick = onClick)
+            .then(dragModifier)
             .heightIn(min = 60.dp)
             .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1122,11 +1342,12 @@ private fun QueuePageRow(
             )
         }
         CompactIconButton(size = 34.dp, onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Default.Close,
+            MochiIcon(
+                name = "close",
                 contentDescription = "移出播放列表",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.size(16.dp)
+                size = 16.dp,
+                style = MochiIconStyle.Filled
             )
         }
     }
@@ -1439,8 +1660,40 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
     // 专辑 / 歌手页的层级栈：歌手页里点专辑会继续入栈，返回逐层退出
     val collectionStack = remember { mutableStateListOf<CollectionTarget>() }
 
+    // 层级照设置页那套：MochiNavHost 的根路由就是主界面本身（有内容、滚动照常），
+    // 专辑 / 歌手页是它上面推入的子路由，侧推、底页压暗、预见性返回、边缘侧滑都用库里那一份实现
+    val collectionNav = rememberMochiNavigator(CollectionRootRoute)
+
+    // nav 是权威栈，collectionStack 跟着它走（外部还按 collectionStack 判断层级）
+    LaunchedEffect(collectionNav.backStack.size) {
+        collectionStack.clear()
+        collectionNav.backStack.drop(1)
+            .mapNotNull { it.toCollectionTarget() }
+            .forEach { collectionStack.add(it) }
+    }
+
+    // TODO 临时调试入口：adb shell am start -n com.qian.jianyin/.ui.MainActivity --es mochi_artist <id>
+    if (com.qian.jianyin.BuildConfig.DEBUG) {
+        val debugContext = LocalContext.current
+        LaunchedEffect(Unit) {
+            val debugIntent = (debugContext as? android.app.Activity)?.intent
+            val artistId = debugIntent?.getStringExtra("mochi_artist")
+            val albumId = debugIntent?.getStringExtra("mochi_album")
+            if (collectionStack.isEmpty()) {
+                when {
+                    !artistId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
+                    !albumId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Album(albumId).toRoute())
+                }
+            }
+        }
+    }
+
     var selectedItem by remember { mutableIntStateOf(0) }
     var refreshPlaylistTrigger by remember { mutableIntStateOf(0) }
+    // 首页里推入了多少层子页（歌单详情 / 听歌统计）：>1 时底栏收起来
+    var homeStackDepth by remember { mutableIntStateOf(1) }
+    // 当前页面注册的「定位到正在播放」动作（歌单详情用）：非空时迷你播放器旁边长出定位按钮
+    val locatePlayingAction = remember { mutableStateOf<(() -> Unit)?>(null) }
     
     // 根级不拦截返回 — 动画由覆写 onBackPressed() 配合系统自然播回家动画
     
@@ -1450,67 +1703,86 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
         NavItem("我的", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
     )
 
+    // 底栏标签项：mochi 的 MochiTabItem，选中用实心图标
+    val mochiTabs = remember {
+        persistentListOf(
+            MochiTabItem(
+                label = "首页",
+                icon = { tint -> Icon(Icons.Outlined.Home, contentDescription = null, tint = tint) },
+                selectedIcon = { tint -> Icon(Icons.Filled.Home, contentDescription = null, tint = tint) }
+            ),
+            // 推荐页：位置先占住，内容后面再填
+            MochiTabItem(
+                label = "推荐",
+                icon = { tint -> Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = tint) },
+                selectedIcon = { tint -> Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = tint) }
+            ),
+            MochiTabItem(
+                label = "搜索",
+                icon = { tint -> Icon(Icons.Outlined.Search, contentDescription = null, tint = tint) },
+                selectedIcon = { tint -> Icon(Icons.Filled.Search, contentDescription = null, tint = tint) }
+            ),
+            MochiTabItem(
+                label = "资料库",
+                icon = { tint -> Icon(Icons.Outlined.LibraryMusic, contentDescription = null, tint = tint) },
+                selectedIcon = { tint -> Icon(Icons.Filled.LibraryMusic, contentDescription = null, tint = tint) }
+            )
+        )
+    }
+
     // 创建 HazeState
     val hazeState = remember { HazeState() }
 
+    val playerVisible = vm.isPlayerSheetVisible.value
+
+    // 大播放器：照 Cirro 页面栈的呈现 —— 播放器整幅从下面推上来，主界面同时缩到 0.92、往下让一点、压暗，
+    // 关掉时原样弹回。底栏一直在原位，和迷你播放器连成一体，不会出现两套动画各走各的断层
+    @Composable
+    fun MainContent() {
+    CirroPlayerMotion(
+        visible = playerVisible,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        base = {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            AnimatedVisibility(
-                visible = !vm.isPlayerSheetVisible.value,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-            ) {
-                Column(modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                    .then(
-                        @OptIn(ExperimentalHazeApi::class)
-                        Modifier.hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = MaterialTheme.colorScheme.surface,
-                                tint = HazeTint(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+            // 底栏一直显示：歌单详情、听歌统计压在上面时它也留着（迷你播放器跟着走），
+            // 只有大播放器会把整层缩小压暗（见 CirroPlayerMotion）
+            run {
+                // 胶囊标签栏：仅图标，仅选中项显示标签；迷你播放器挂在它自己的附件条上
+                // 底栏后面垫一层向上渐隐的底，内容滚到底时不和胶囊、附件条打架
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.3f to MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                0.55f to MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                                1f to MaterialTheme.colorScheme.background
                             )
                         )
-                    )
+                        .padding(top = 56.dp)
                 ) {
-                    val isPlaying by remember { vm.isPlaying }
-                    val currentSong by remember { vm.currentSong }
-                    AnimatedVisibility(
-                        visible = currentSong != null,
-                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-                    ) {
-                        MiniPlayerBar(vm)
-                    }
-                    
-                    NavigationBar(
-                        windowInsets = NavigationBarDefaults.windowInsets,
-                        containerColor = Color.Transparent
-                    ) {
-                        navItems.forEachIndexed { index, item ->
-                            val isSelected = selectedItem == index
-                            NavigationBarItem(
-                                icon = { 
-                                    Icon(
-                                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon, 
-                                        contentDescription = item.label
-                                    )
-                                },
-                                label = { 
-                                    Text(item.label)
-                                },
-                                selected = isSelected,
-                                onClick = { selectedItem = index },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                alwaysShowLabel = false
-                            )
+                    Column {
+                        AppMochiTheme {
+                            val currentSong by remember { vm.currentSong }
+                    MochiTabBar(
+                        selectedIndex = selectedItem,
+                        onSelect = {
+                            // 换页时清掉上一页注册的定位动作，别让无效按钮跟到别的页
+                            locatePlayingAction.value = null
+                            selectedItem = it
+                        },
+                        items = mochiTabs,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        behavior = MochiTabBarDefaults.iconOnlyBehavior(selectedLabelOnly = true),
+                        accessory = if (currentSong != null) {
+                            { inline -> MochiAccessoryRow(vm, inline, locatePlayingAction.value) }
+                        } else null
+                    )
                         }
                     }
                 }
@@ -1541,30 +1813,31 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
             ) {
                 when (it) {
                     // 关键：把 innerPadding 传给子页面
-                    0 -> HomeScreen(vm, innerPadding)
-                    1 -> SearchScreen(vm, innerPadding)
-                    2 -> MyMusicScreenV2(vm, innerPadding, refreshPlaylistTrigger)
+                    0 -> HomeScreen(
+                        vm = vm,
+                        innerPadding = innerPadding,
+                        onStackDepthChange = { homeStackDepth = it },
+                        onLocateActionChange = { locatePlayingAction.value = it }
+                    )
+                    1 -> RecommendMochiPage(
+                        vm = vm,
+                        bottomInset = innerPadding.calculateBottomPadding(),
+                        onLocateActionChange = { locatePlayingAction.value = it }
+                    )
+                    2 -> SearchScreen(vm, innerPadding)
+                    3 -> MyMusicScreenV2(
+                        vm = vm,
+                        innerPadding = innerPadding,
+                        refreshTrigger = refreshPlaylistTrigger,
+                        onLocateActionChange = { locatePlayingAction.value = it }
+                    )
                 }
             }
         }
     }
 
-    // 使用AnimatedVisibility实现大播放器的滑入滑出动画
-    AnimatedVisibility(
-        visible = vm.isPlayerSheetVisible.value,
-        enter = slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-        ) + fadeIn(
-            animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-        ),
-        exit = slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-        ) + fadeOut(
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-        )
-    ) {
+        },
+        player = {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1579,63 +1852,45 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
                     // 触发歌单数据刷新
                     refreshPlaylistTrigger++
                 },
-                onOpenCollection = {
-                    collectionStack.clear()
-                    collectionStack.add(it)
-                }
+                onOpenCollection = { target -> collectionNav.push(target.toRoute()) }
             )
         }
-    }
-    
-    // 播放器覆盖层的返回拦截：必须晚于内层页面注册，返回键才会先关播放器
-    BackHandler(vm.isPlayerSheetVisible.value) {
-        vm.isPlayerSheetVisible.value = false
+        }
+    )
+
+        // 只有没推入子页时，播放器才抢返回键；推了专辑 / 歌手页就由 MochiNavHost 退页面
+        BackHandler(enabled = !collectionNav.canPop && vm.isPlayerSheetVisible.value) {
+            vm.isPlayerSheetVisible.value = false
+        }
     }
 
-    // 页面栈的返回拦截放在播放器之后注册，保证返回键先退页面而不是关播放器
-    BackHandler(enabled = collectionStack.isNotEmpty()) {
-        if (collectionStack.size > 1) collectionStack.removeAt(collectionStack.lastIndex) else collectionStack.clear()
-    }
-
-    // 专辑 / 歌手页：独立整页压在播放器之上，栈内前进/后退各有独立过渡
-    AnimatedVisibility(
-        visible = collectionStack.isNotEmpty(),
-        enter = slideInHorizontally(
-            initialOffsetX = { it },
-            animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { it },
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
-    ) {
-        AnimatedContent(
-            targetState = collectionStack.lastOrNull(),
-            transitionSpec = {
-                (slideInHorizontally(
-                    initialOffsetX = { it / 3 },
-                    animationSpec = tween(300, easing = FastOutSlowInEasing)
-                ) + fadeIn(tween(240, easing = FastOutSlowInEasing))) togetherWith
-                    (slideOutHorizontally(
-                        targetOffsetX = { -it / 6 },
-                        animationSpec = tween(240, easing = FastOutSlowInEasing)
-                    ) + fadeOut(tween(160, easing = FastOutSlowInEasing)))
-            },
-            label = "collectionPage"
-        ) { target ->
-            if (target != null) {
+    MochiNavHost(
+        navigator = collectionNav,
+        modifier = Modifier.fillMaxSize(),
+        predictiveBack = true
+    ) { route ->
+        when {
+            route == CollectionRootRoute -> MainContent()
+            else -> route.toCollectionTarget()?.let { target ->
                 CollectionDetailPage(
                     target = target,
                     vm = vm,
-                    onBack = {
-                        if (collectionStack.size > 1) collectionStack.removeAt(collectionStack.lastIndex)
-                        else collectionStack.clear()
+                    onBack = { collectionNav.pop() },
+                    onOpenAlbum = { albumId ->
+                        if (collectionNav.backStack.size <= CollectionMaxDepth) {
+                            collectionNav.push(CollectionTarget.Album(albumId).toRoute())
+                        }
                     },
-                    onOpenAlbum = { albumId -> collectionStack.add(CollectionTarget.Album(albumId)) }
+                    onOpenArtist = { artistId ->
+                        if (collectionNav.backStack.size <= CollectionMaxDepth) {
+                            collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
+                        }
+                    }
                 )
             }
         }
     }
+
 
     // 下载进度弹窗
     DownloadProgressDialog(
@@ -1685,11 +1940,29 @@ fun MiniPlayerBar(vm: MusicViewModel) {
                     Text(song.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, fontWeight = FontWeight.Bold)
                     Text(song.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { vm.previousSong(); VibrationManager.mediumTap(context) }) { Icon(Icons.Default.SkipPrevious, null) }
-                IconButton(onClick = { vm.togglePlay(); VibrationManager.lightTap(context) }) {
-                    Icon(imageVector = if (vm.isPlaying.value) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                IconButton(onClick = { vm.previousSong(); VibrationManager.mediumTap(context) }) {
+                    MochiIcon(
+                        name = "play-skip-back",
+                        tint = LocalContentColor.current,
+                        size = 24.dp
+                    )
                 }
-                IconButton(onClick = { vm.nextSong(); VibrationManager.mediumTap(context) }) { Icon(Icons.Default.SkipNext, null) }
+                IconButton(onClick = { vm.togglePlay(); VibrationManager.lightTap(context) }) {
+                    val playing = vm.isPlaying.value
+                    MochiIcon(
+                        name = if (playing) "pause" else "play",
+                        contentDescription = if (playing) "暂停" else "播放",
+                        tint = LocalContentColor.current,
+                        size = 24.dp
+                    )
+                }
+                IconButton(onClick = { vm.nextSong(); VibrationManager.mediumTap(context) }) {
+                    MochiIcon(
+                        name = "play-skip-forward",
+                        tint = LocalContentColor.current,
+                        size = 24.dp
+                    )
+                }
             }
         }
     }
@@ -1953,14 +2226,7 @@ fun FullPlayerScreen(
             }
         } catch (_: CancellationException) { }
     }
-    // 倍速弹窗：普通 BackHandler，不需要动画预览
-    BackHandler(showPlaybackSpeedDialog) {
-        showPlaybackSpeedDialog = false
-    }
-    // 播放模式弹窗
-    BackHandler(showPlayModeDialog) {
-        showPlayModeDialog = false
-    }
+    // 倍速 / 播放模式弹窗的返回键由 MochiDialog 自己接管（默认 dismissOnBack），这里不再重复注册 BackHandler
 
     val window = (context as Activity).window
     DisposableEffect(Unit) {
@@ -2105,21 +2371,43 @@ fun FullPlayerScreen(
                                             )
                                         }
                                     }
-                                    // 收藏星标：已收藏填充主体色
+                                    // 收藏星标：收藏是实心主色，取消收藏是空心灰，点下去立刻换
                                     CompactIconButton(
                                         size = 44.dp,
                                         onClick = { vm.toggleFavoriteCurrentSong() }
                                     ) {
                                         val favorited = vm.isCurrentSongFavorited.value
-                                        Icon(
-                                            imageVector = if (favorited) Icons.Default.Star else Icons.Default.StarBorder,
+                                        val busy = vm.isFavoriteBusy.value
+                                        // 换态时轻轻弹一下，让「点了有效果」这件事一眼看得见
+                                        val scale by animateFloatAsState(
+                                            targetValue = if (favorited) 1f else 0.88f,
+                                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 900f),
+                                            label = "favoriteScale"
+                                        )
+                                        MochiIcon(
+                                            name = "star",
                                             contentDescription = if (favorited) "取消收藏" else "收藏",
-                                            tint = if (favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(26.dp)
+                                            tint = if (favorited) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            size = 26.dp,
+                                            style = if (favorited) MochiIconStyle.Filled else MochiIconStyle.Outline,
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = scale
+                                                scaleY = scale
+                                                alpha = if (busy) 0.45f else 1f
+                                            }
                                         )
                                     }
                                     CompactIconButton(size = 44.dp, onClick = { showMoreMenu = true }) {
-                                        Icon(Icons.Default.MoreVert, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
+                                        MochiIcon(
+                                            name = "ellipsis-vertical",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            size = 26.dp,
+                                            style = MochiIconStyle.Filled
+                                        )
                                     }
                                 }
                             }
@@ -2251,26 +2539,43 @@ fun FullPlayerScreen(
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    // 收藏：星标，已收藏填充主体色
+                    // 收藏：收藏是实心主色，取消收藏是空心灰，点下去立刻换
                     CircleActionButton(
                         size = 44.dp,
                         onClick = { vm.toggleFavoriteCurrentSong() }
                     ) {
                         val favorited = vm.isCurrentSongFavorited.value
-                        Icon(
-                            imageVector = if (favorited) Icons.Default.Star else Icons.Default.StarBorder,
+                        val busy = vm.isFavoriteBusy.value
+                        val scale by animateFloatAsState(
+                            targetValue = if (favorited) 1f else 0.88f,
+                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 900f),
+                            label = "favoriteScale"
+                        )
+                        MochiIcon(
+                            name = "star",
                             contentDescription = if (favorited) "取消收藏" else "收藏",
-                            tint = if (favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp)
+                            tint = if (favorited) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            size = 24.dp,
+                            style = if (favorited) MochiIconStyle.Filled else MochiIconStyle.Outline,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = if (busy) 0.45f else 1f
+                            }
                         )
                     }
                     Spacer(Modifier.width(10.dp))
                     CircleActionButton(size = 44.dp, onClick = { showMoreMenu = true }) {
-                        Icon(
-                            Icons.Default.MoreVert,
+                        MochiIcon(
+                            name = "ellipsis-vertical",
                             contentDescription = "更多",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 24.dp,
+                            style = MochiIconStyle.Filled
                         )
                     }
                 }
@@ -2300,11 +2605,12 @@ fun FullPlayerScreen(
                         modifier = Modifier.width(100.dp),
                         pressDirection = -1f
                     ) {
-                        Icon(
-                            Icons.Default.SkipPrevious,
+                        MochiIcon(
+                            name = "play-skip-back",
                             contentDescription = "上一首",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                            size = 30.dp,
+                            bold = true
                         )
                     }
                     Spacer(Modifier.width(22.dp))
@@ -2339,11 +2645,12 @@ fun FullPlayerScreen(
                         modifier = Modifier.width(100.dp),
                         pressDirection = 1f
                     ) {
-                        Icon(
-                            Icons.Default.SkipNext,
+                        MochiIcon(
+                            name = "play-skip-forward",
                             contentDescription = "下一首",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                            size = 30.dp,
+                            bold = true
                         )
                     }
                 }
@@ -2356,7 +2663,8 @@ fun FullPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val tileColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                    val pillTint = MaterialTheme.colorScheme.secondary
+                    // 条带图标跟着主题色走：主题源选「专辑封面」时，这个色就是当前封面的取色
+                    val pillTint = MaterialTheme.colorScheme.primary
                     val bandHeight = 48.dp
                     val outerCorner = 24.dp
                     val innerCorner = 10.dp
@@ -2374,23 +2682,14 @@ fun FullPlayerScreen(
                             bottomStart = outerCorner
                         )
                     ) {
-                        val customIconRes = vm.playMode.value.getCustomIconRes()
-                        if (customIconRes != null) {
-                            // 心动模式使用自定义图标（红色）
-                            Icon(
-                                painter = painterResource(id = customIconRes),
-                                contentDescription = vm.playMode.value.label,
-                                modifier = Modifier.size(22.dp),
-                                tint = Color.Red
-                            )
-                        } else {
-                            Icon(
-                                imageVector = vm.playMode.value.getIcon(),
-                                contentDescription = vm.playMode.value.label,
-                                modifier = Modifier.size(22.dp),
-                                tint = pillTint
-                            )
-                        }
+                        val mode = vm.playMode.value
+                        MochiIcon(
+                            name = mode.iconName(),
+                            contentDescription = mode.label,
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
+                        )
                     }
 
                     // 倍速按钮 —— 中间段
@@ -2401,11 +2700,12 @@ fun FullPlayerScreen(
                         containerColor = tileColor,
                         shape = RoundedCornerShape(innerCorner)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
+                        MochiIcon(
+                            name = "speedometer",
                             contentDescription = "播放速度",
-                            modifier = Modifier.size(22.dp),
-                            tint = pillTint
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
                         )
                     }
 
@@ -2418,11 +2718,12 @@ fun FullPlayerScreen(
                         containerColor = tileColor,
                         shape = RoundedCornerShape(innerCorner)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Lyrics,
+                        MochiIcon(
+                            name = "chatbox-ellipses",
                             contentDescription = if (isLyricEnabled.value) "关闭桌面歌词" else "开启桌面歌词",
-                            modifier = Modifier.size(22.dp),
-                            tint = if (isLyricEnabled.value) MaterialTheme.colorScheme.primary else pillTint
+                            tint = if (isLyricEnabled.value) MaterialTheme.colorScheme.primary else pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
                         )
                     }
 
@@ -2439,11 +2740,12 @@ fun FullPlayerScreen(
                             bottomStart = innerCorner
                         )
                     ) {
-                        Icon(
-                            Icons.Default.QueueMusic,
+                        MochiIcon(
+                            name = "list-circle",
                             contentDescription = "播放列表",
-                            modifier = Modifier.size(22.dp),
-                            tint = pillTint
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
                         )
                     }
                 }
@@ -2461,120 +2763,45 @@ fun FullPlayerScreen(
         is24Hour = true,
     )
     
-    // 使用与更多选项窗口相同的样式和动画
-    AnimatedVisibility(
+    // 定时关闭：mochi 的滚轮选择器，两列选时 / 分
+    MochiSleepTimerDialog(
         visible = showSleepTimerDialog,
-        enter = slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-        ) + fadeIn(
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-        ),
-        exit = slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        ) + fadeOut(
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Transparent)
-                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { showSleepTimerDialog = false }
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .padding(24.dp)
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { }
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text("定时关闭", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(16.dp))
-                    Divider(color = MaterialTheme.colorScheme.onSurface.copy(0.2f))
-                    Spacer(Modifier.height(24.dp))
-                    
-                    // 官方TimePicker组件
-                    Column {
-                        Text("选择关闭时间", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
-                        Spacer(Modifier.height(24.dp))
-                        TimePicker(
-                            state = timePickerState,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = TimePickerDefaults.colors(
-                                clockDialColor = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
-                                clockDialSelectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                clockDialUnselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(0.6f),
-                                selectorColor = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
-                                timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
-                                timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                    }
-                    
-                    Spacer(Modifier.height(32.dp))
-                    
-                    // 按钮行
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { showSleepTimerDialog = false }) {
-                            Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        TextButton(onClick = {
-                            val hour = timePickerState.hour
-                            val minute = timePickerState.minute
-                            val timeString = "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
-                            
-                            // 计算当前时间和目标时间的差值
-                            val calendar = java.util.Calendar.getInstance()
-                            val currentHour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
-                            val currentMinute = calendar.get(java.util.Calendar.MINUTE)
-                            
-                            var delayInMillis = (hour - currentHour) * 3600000L + (minute - currentMinute) * 60000L
-                            
-                            // 如果目标时间已过（或恰好等于当前时间），则设置为第二天
-                            if (delayInMillis <= 0) {
-                                delayInMillis += 24 * 3600000L
-                            }
-                            
-                            // 取消已有的定时器，防止重复设置
-                            sleepTimerJob.value?.cancel()
-                            
-                            // 设置新的定时关闭
-                            val newJob = scope.launch {
-                                isSleepTimerActive = true
-                                kotlinx.coroutines.delay(delayInMillis)
-                                if (vm.isPlaying.value) {
-                                    vm.togglePlay()
-                                }
-                                isSleepTimerActive = false
-                                sleepTimerJob.value = null
-                                Toast.makeText(context, "定时关闭已执行", Toast.LENGTH_SHORT).show()
-                            }
-                            sleepTimerJob.value = newJob
-                            isSleepTimerActive = true
-                            
-                            Toast.makeText(context, "已设置定时关闭：$timeString", Toast.LENGTH_SHORT).show()
-                            VibrationManager.heavyTap(context)
-                            showSleepTimerDialog = false
-                        }) {
-                            Text("确定", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
-                    }
+        initialHour = timePickerState.hour,
+        initialMinute = timePickerState.minute,
+        timerActive = isSleepTimerActive,
+        onConfirm = { hour, minute ->
+            val calendar = java.util.Calendar.getInstance()
+            val currentHour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+            val currentMinute = calendar.get(java.util.Calendar.MINUTE)
+            var delayInMillis = (hour - currentHour) * 3600000L + (minute - currentMinute) * 60000L
+            // 目标时刻已经过去（或正好是现在）就顺延到明天
+            if (delayInMillis <= 0) delayInMillis += 24 * 3600000L
+
+            sleepTimerJob.value?.cancel()
+            sleepTimerJob.value = scope.launch {
+                isSleepTimerActive = true
+                kotlinx.coroutines.delay(delayInMillis)
+                if (vm.isPlaying.value) {
+                    vm.togglePlay()
                 }
+                isSleepTimerActive = false
+                sleepTimerJob.value = null
+                Toast.makeText(context, "定时关闭已执行", Toast.LENGTH_SHORT).show()
             }
-        }
-    }
-    
+            isSleepTimerActive = true
+            val label = "%02d:%02d".format(hour, minute)
+            Toast.makeText(context, "已设置定时关闭：$label", Toast.LENGTH_SHORT).show()
+            VibrationManager.heavyTap(context)
+        },
+        onCancelTimer = {
+            sleepTimerJob.value?.cancel()
+            sleepTimerJob.value = null
+            isSleepTimerActive = false
+            Toast.makeText(context, "已取消定时关闭", Toast.LENGTH_SHORT).show()
+        },
+        onDismiss = { showSleepTimerDialog = false }
+    )
+
     // 遮罩与卡片阴影独立渐变，避免面板出现时阴影硬切
     val menuScrimAlpha by animateFloatAsState(
         targetValue = if (showMoreMenu) 0.26f else 0f,
@@ -2603,7 +2830,7 @@ fun FullPlayerScreen(
         )
     }
 
-    // 更多选项面板：Cirro 式的悬浮圆角卡片 + MD3 的容器色与列表行
+    // 更多选项面板：mochi 的分组卡片，滑入动画沿用原来的曲线
     AnimatedVisibility(
         visible = showMoreMenu,
         enter = slideInVertically(
@@ -2615,270 +2842,248 @@ fun FullPlayerScreen(
             animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
         ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // 悬浮圆角卡片：四周留边距 + 四角对称圆角 + 随进入渐变的投影，参考 Cirro 的 BottomPopupMenu
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .heightIn(max = screenHeight * 0.78f)
-                    .padding(horizontal = 12.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
-                shadowElevation = menuShadow
-            ) {
-                Column(
-                    modifier = Modifier
+        AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+            val background = MochiDefaults.groupedBackground()
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { }
+                        .heightIn(max = screenHeight * 0.78f)
+                        .padding(horizontal = 12.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp)
+                        .clip(MochiRoundedRectangle(28.dp))
+                        .background(background)
                 ) {
-                // 标题：歌曲名作为副标题，右上角关闭
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "更多选项",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = song.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    CircleActionButton(size = 40.dp, onClick = { showMoreMenu = false }) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "关闭",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-
-                if (!song.isLocal) {
-                    MusicMenuRow(
-                        title = if (isDownloading) "下载中…" else "下载歌曲",
-                        icon = Icons.Default.Download,
-                        enabled = !isDownloading,
-                        onClick = {
-                            isDownloading = true
-                            DownloadStateManager.startDownload(1)
-                            DownloadStateManager.updateCurrentSong(0, song.name)
-                            scope.launch {
-                                val customUri =
-                                    if (DownloadSettingsStore.isUsingCustomPath(context)) DownloadSettingsStore.getCustomUri(context) else null
-                                DownloadManager.downloadSong(context, song, customUri) {
-                                    DownloadStateManager.updateProgress(it)
-                                }
-                                    .onSuccess {
-                                        Toast.makeText(context, "下载完成: ${song.name}", Toast.LENGTH_LONG).show()
-                                        DownloadStateManager.downloadComplete()
-                                        VibrationManager.success(context)
-                                    }
-                                    .onFailure { e ->
-                                        Toast.makeText(context, "下载失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                        DownloadStateManager.downloadFailed(e.message ?: "未知错误")
-                                    }
-                                isDownloading = false
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { }
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 16.dp, bottom = 16.dp)
+                    ) {
+                        // 标题：歌名作副标题，右上角关闭
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "更多选项",
+                                    style = MochiTheme.textStyles.titleLarge,
+                                    color = MochiTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = song.name,
+                                    style = MochiTheme.textStyles.footnote,
+                                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            showMoreMenu = false
-                        }
-                    ) {
-                        if (isDownloading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    MusicMenuDivider()
-                }
-
-                if (song.isLocal) {
-                    MusicMenuRow(
-                        title = "选择 LRC 文件",
-                        icon = Icons.Default.FileOpen,
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            intent.type = "text/plain"
-                            intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/lrc", "text/lrc"))
-                            intent.addCategory(Intent.CATEGORY_OPENABLE)
-                            (context as? Activity)?.startActivityForResult(intent, 1002)
-                            showMoreMenu = false
-                        }
-                    ) {
-                        Icon(
-                            Icons.Default.ArrowForwardIos,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    MusicMenuRow(
-                        title = "选择封面",
-                        icon = Icons.Default.Image,
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            intent.type = "image/*"
-                            intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/gif", "image/webp"))
-                            intent.addCategory(Intent.CATEGORY_OPENABLE)
-                            (context as? Activity)?.startActivityForResult(intent, 1003)
-                            showMoreMenu = false
-                        }
-                    ) {
-                        Icon(
-                            Icons.Default.ArrowForwardIos,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    MusicMenuRow(
-                        title = "恢复默认设置",
-                        icon = Icons.Default.Restore,
-                        onClick = {
-                            SongCustomDataStore.clearCustomData(context, song.url)
-                            Toast.makeText(context, "已恢复默认设置", Toast.LENGTH_SHORT).show()
-                            val localMusicManager = LocalMusicManager(context)
-                            val songFile = java.io.File(song.url)
-                            val updatedSong = localMusicManager.parseSongFromFile(songFile) ?: song
-                            val currentQueue = vm.playQueue.toList()
-                            val updatedQueue = currentQueue.map { if (it.url == song.url) updatedSong else it }
-                            vm.playSong(updatedSong, updatedQueue)
-                            refreshPlaylistTrigger?.invoke()
-                            showMoreMenu = false
-                        }
-                    )
-                    MusicMenuDivider()
-                }
-
-                // 网易云歌曲：前往专辑 / 歌手
-                if (song.source == SongSource.NETEASE && songAlbumId.isNotBlank()) {
-                    MusicMenuRow(
-                        title = "前往专辑",
-                        subtitle = song.album.takeIf { it.isNotBlank() },
-                        onClick = {
-                            showMoreMenu = false
-                            onOpenCollection(CollectionTarget.Album(songAlbumId))
-                        },
-                        leading = {
-                            AsyncImage(
-                                model = song.pic,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop,
-                                error = painterResource(id = getRandomPlaceholderId())
-                            )
-                        }
-                    ) {
-                        Icon(
-                            Icons.Default.ArrowForwardIos,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                if (song.source == SongSource.NETEASE && (songArtistId.isNotBlank() || songArtists.isNotEmpty())) {
-                    MusicMenuRow(
-                        title = "前往歌手",
-                        subtitle = if (songArtists.size > 1) "${song.artist}（${songArtists.size} 位）" else song.artist,
-                        onClick = {
-                            showMoreMenu = false
-                            if (songArtists.size > 1) {
-                                showArtistPicker = true
-                            } else {
-                                onOpenCollection(CollectionTarget.Artist(songArtists.firstOrNull()?.first ?: songArtistId))
+                            MochiBarIconButton(onClick = { showMoreMenu = false }) {
+                                MochiIcon(
+                                    name = "close",
+                                    contentDescription = "关闭",
+                                    tint = MochiTheme.colorScheme.onSurface,
+                                    size = 20.dp,
+                                    style = MochiIconStyle.Filled
+                                )
                             }
-                        },
-                        leading = {
-                            AsyncImage(
-                                model = song.pic,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape),
-                                contentScale = ContentScale.Crop,
-                                error = painterResource(id = getRandomPlaceholderId())
-                            )
                         }
-                    ) {
-                        Icon(
-                            Icons.Default.ArrowForwardIos,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
+                        Spacer(Modifier.height(12.dp))
 
-                MusicMenuRow(
-                    title = "定时关闭",
-                    icon = Icons.Default.Schedule,
-                    titleColor = if (isSleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    subtitle = if (isSleepTimerActive) "已开启" else null,
-                    onClick = {
-                        showSleepTimerDialog = true
-                        showMoreMenu = false
-                    }
-                ) {
-                    if (isSleepTimerActive) {
-                        CompactIconButton(size = 36.dp, onClick = {
-                            sleepTimerJob.value?.cancel()
-                            sleepTimerJob.value = null
-                            isSleepTimerActive = false
-                            showMoreMenu = false
-                            Toast.makeText(context, "已取消定时关闭", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "取消定时关闭",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                        // 全部条目排在同一张分组卡片里，不再按来源拆成多块
+                        MochiListSection {
+                            if (!song.isLocal) {
+                                MochiListRow(
+                                    title = if (isDownloading) "下载中…" else "下载歌曲",
+                                    onClick = {
+                                        if (!isDownloading) {
+                                            isDownloading = true
+                                            DownloadStateManager.startDownload(1)
+                                            DownloadStateManager.updateCurrentSong(0, song.name)
+                                            scope.launch {
+                                                val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+                                                    DownloadSettingsStore.getCustomUri(context)
+                                                } else {
+                                                    null
+                                                }
+                                                DownloadManager.downloadSong(context, song, customUri) {
+                                                    DownloadStateManager.updateProgress(it)
+                                                }
+                                                    .onSuccess {
+                                                        Toast.makeText(context, "下载完成: ${song.name}", Toast.LENGTH_LONG).show()
+                                                        DownloadStateManager.downloadComplete()
+                                                        VibrationManager.success(context)
+                                                    }
+                                                    .onFailure { e ->
+                                                        Toast.makeText(context, "下载失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                        DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                                                    }
+                                                isDownloading = false
+                                            }
+                                            showMoreMenu = false
+                                        }
+                                    },
+                                    leading = { MochiIcon("arrow-down-circle", style = MochiIconStyle.Filled) },
+                                    trailing = if (isDownloading) {
+                                        {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MochiTheme.colorScheme.primary
+                                            )
+                                        }
+                                    } else null
+                                )
+                            }
+                            if (song.isLocal) {
+                                MochiListRow(
+                                    title = "选择 LRC 文件",
+                                    chevron = true,
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                        intent.type = "text/plain"
+                                        intent.putExtra(
+                                            Intent.EXTRA_MIME_TYPES,
+                                            arrayOf("text/plain", "application/lrc", "text/lrc")
+                                        )
+                                        intent.addCategory(Intent.CATEGORY_OPENABLE)
+                                        (context as? Activity)?.startActivityForResult(intent, 1002)
+                                        showMoreMenu = false
+                                    },
+                                    leading = { MochiIcon("document-text", style = MochiIconStyle.Filled) }
+                                )
+                                MochiListRow(
+                                    title = "选择封面",
+                                    chevron = true,
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                        intent.type = "image/*"
+                                        intent.putExtra(
+                                            Intent.EXTRA_MIME_TYPES,
+                                            arrayOf("image/jpeg", "image/png", "image/gif", "image/webp")
+                                        )
+                                        intent.addCategory(Intent.CATEGORY_OPENABLE)
+                                        (context as? Activity)?.startActivityForResult(intent, 1003)
+                                        showMoreMenu = false
+                                    },
+                                    leading = { MochiIcon("image", style = MochiIconStyle.Filled) }
+                                )
+                                MochiListRow(
+                                    title = "恢复默认设置",
+                                    onClick = {
+                                        SongCustomDataStore.clearCustomData(context, song.url)
+                                        Toast.makeText(context, "已恢复默认设置", Toast.LENGTH_SHORT).show()
+                                        val localMusicManager = LocalMusicManager(context)
+                                        val songFile = java.io.File(song.url)
+                                        val updatedSong = localMusicManager.parseSongFromFile(songFile) ?: song
+                                        val currentQueue = vm.playQueue.toList()
+                                        val updatedQueue = currentQueue.map { if (it.url == song.url) updatedSong else it }
+                                        vm.playSong(updatedSong, updatedQueue)
+                                        refreshPlaylistTrigger?.invoke()
+                                        showMoreMenu = false
+                                    },
+                                    leading = { MochiIcon("refresh", style = MochiIconStyle.Filled) }
+                                )
+                            }
+
+                            val hasAlbum = song.source == SongSource.NETEASE && songAlbumId.isNotBlank()
+                            val hasArtist = song.source == SongSource.NETEASE &&
+                                (songArtistId.isNotBlank() || songArtists.isNotEmpty())
+                            if (hasAlbum) {
+                                MochiListRow(
+                                    title = "前往专辑",
+                                    subtitle = song.album.takeIf { it.isNotBlank() },
+                                    chevron = true,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onOpenCollection(CollectionTarget.Album(songAlbumId))
+                                    },
+                                    leadingStyle = MochiListLeadingStyle.Tile,
+                                    leading = { MochiCover(url = song.pic, size = 26.dp, corner = 7.dp) }
+                                )
+                            }
+                            if (hasArtist) {
+                                MochiListRow(
+                                    title = "前往歌手",
+                                    subtitle = if (songArtists.size > 1) {
+                                        "${song.artist}（${songArtists.size} 位）"
+                                    } else {
+                                        song.artist
+                                    },
+                                    chevron = true,
+                                    onClick = {
+                                        showMoreMenu = false
+                                        if (songArtists.size > 1) {
+                                            showArtistPicker = true
+                                        } else {
+                                            onOpenCollection(
+                                                CollectionTarget.Artist(
+                                                    songArtists.firstOrNull()?.first ?: songArtistId
+                                                )
+                                            )
+                                        }
+                                    },
+                                    leadingStyle = MochiListLeadingStyle.Tile,
+                                    leading = { MochiCover(url = song.pic, size = 26.dp, corner = 13.dp) }
+                                )
+                            }
+
+                            MochiListRow(
+                                title = "定时关闭",
+                                subtitle = if (isSleepTimerActive) "已开启" else null,
+                                chevron = !isSleepTimerActive,
+                                onClick = {
+                                    showSleepTimerDialog = true
+                                    showMoreMenu = false
+                                },
+                                leading = { MochiIcon("timer", style = MochiIconStyle.Filled) },
+                                trailing = if (isSleepTimerActive) {
+                                    {
+                                        Box(
+                                            Modifier
+                                                .size(32.dp)
+                                                .clip(MochiRoundedRectangle(16.dp))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    sleepTimerJob.value?.cancel()
+                                                    sleepTimerJob.value = null
+                                                    isSleepTimerActive = false
+                                                    showMoreMenu = false
+                                                    Toast.makeText(context, "已取消定时关闭", Toast.LENGTH_SHORT).show()
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            MochiIcon(
+                                                name = "close",
+                                                contentDescription = "取消定时关闭",
+                                                tint = MochiTheme.colorScheme.onSurfaceVariant,
+                                                size = 18.dp,
+                                                style = MochiIconStyle.Filled
+                                            )
+                                        }
+                                    }
+                                } else null
+                            )
+                            MochiListRow(
+                                title = "进度条样式",
+                                chevron = true,
+                                onClick = {
+                                    showProgressBarStyleDialog = true
+                                    showMoreMenu = false
+                                },
+                                leading = { MochiIcon("stats-chart", style = MochiIconStyle.Filled) }
                             )
                         }
-                    } else {
-                        Icon(
-                            Icons.Default.ArrowForwardIos,
-                            null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
+
+                        Spacer(Modifier.height(8.dp))
                     }
-                }
-                MusicMenuDivider()
-                MusicMenuRow(
-                    title = "进度条样式",
-                    icon = Icons.Default.Settings,
-                    onClick = {
-                        showProgressBarStyleDialog = true
-                        showMoreMenu = false
-                    }
-                ) {
-                    Icon(
-                        Icons.Default.ArrowForwardIos,
-                        null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -2921,8 +3126,11 @@ fun FullPlayerScreen(
     }
 
     if (showAddToPlaylistDialog) {
-        val otherPlaylists = PlaylistDataStore.getAll(context).filter {
-            !it.id.startsWith("local_") || it.isLocalPlaylist
+        // 跟着 revision 走：弹窗开着的时候别的页面加了歌单，这里也会换成新的
+        val otherPlaylists = remember(PlaylistDataStore.revision) {
+            PlaylistDataStore.getAll(context).filter {
+                !it.id.startsWith("local_") || it.isLocalPlaylist
+            }
         }
         AlertDialog(
             onDismissRequest = { showAddToPlaylistDialog = false },
@@ -3236,203 +3444,21 @@ fun FullPlayerScreen(
         }
     }
 
-    // 播放速度调节弹窗
-    if (showPlaybackSpeedDialog) {
-        val currentSpeed = remember { mutableStateOf(vm.playbackSpeed.value) }
-        AlertDialog(
-            onDismissRequest = { showPlaybackSpeedDialog = false },
-            title = { Text("播放速度") },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // 速度显示和滑块
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${String.format("%.1f", currentSpeed.value)}x",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    
-                    // 滑块
-                    val context = LocalContext.current
-                    Slider(
-                        value = currentSpeed.value,
-                        onValueChange = { 
-                            currentSpeed.value = (it * 10).toInt().toFloat() / 10.0f
-                            VibrationManager.lightTap(context)
-                        },
-                        valueRange = 0.25f..4.0f,
-                        steps = 37, // 0.25 到 4.0，每0.1一个刻度，共38个点，steps=37
-                        onValueChangeFinished = {
-                            vm.setPlaybackSpeed(currentSpeed.value)
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(0.3f)
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    
-                    // 速度范围提示
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("0.25x", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(0.5f))
-                        Text("4.0x", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(0.5f))
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    
-                    // 快捷速度按钮
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        listOf(0.5f, 1.0f, 1.5f).forEach { speed ->
-                            Surface(
-                                onClick = {
-                                    currentSpeed.value = speed
-                                    vm.setPlaybackSpeed(speed)
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (currentSpeed.value == speed) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "${speed}x",
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    fontSize = 13.sp,
-                                    color = if (currentSpeed.value == speed) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPlaybackSpeedDialog = false }) {
-                    Text("确定")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    // 恢复默认速度
-                    currentSpeed.value = 1.0f
-                    vm.setPlaybackSpeed(1.0f)
-                    showPlaybackSpeedDialog = false
-                }) {
-                    Text("重置")
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    }
+    // 播放速度调节弹窗：mochi 拖动条 + 快捷档位芯片，松手即生效
+    MochiSpeedDialog(
+        visible = showPlaybackSpeedDialog,
+        speed = vm.playbackSpeed.value,
+        onApply = { vm.setPlaybackSpeed(it) },
+        onDismiss = { showPlaybackSpeedDialog = false }
+    )
 
-    // 播放模式选择弹窗
-    if (showPlayModeDialog) {
-        AlertDialog(
-            onDismissRequest = { showPlayModeDialog = false },
-            title = {
-                Text(
-                    "播放模式",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    PlaybackMode.entries.forEach { mode ->
-                        val isSelected = vm.playMode.value == mode
-                        Surface(
-                            onClick = {
-                                vm.setPlayMode(mode)
-                                showPlayModeDialog = false
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(0.12f)
-                            } else {
-                                Color.Transparent
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // 图标
-                                val customIconRes = mode.getCustomIconRes()
-                                if (customIconRes != null) {
-                                    Icon(
-                                        painter = painterResource(id = customIconRes),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = mode.getIcon(),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                // 标签
-                                Text(
-                                    text = mode.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                // 选中勾选
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                        // 分隔线（除了最后一项）
-                        if (mode != PlaybackMode.entries.last()) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(0.06f)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPlayModeDialog = false }) {
-                    Text("关闭")
-                }
-            },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        )
-    }
+    // 播放模式选择弹窗：mochi 单选列表，点行即时生效，弹窗留着读说明
+    MochiPlayModeDialog(
+        visible = showPlayModeDialog,
+        current = vm.playMode.value,
+        onSelect = { vm.setPlayMode(it) },
+        onDismiss = { showPlayModeDialog = false }
+    )
 }
 
 /**

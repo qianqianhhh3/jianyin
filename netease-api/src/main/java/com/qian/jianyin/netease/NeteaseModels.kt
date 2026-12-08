@@ -18,7 +18,13 @@ data class NeteasePlaylistResult(
     val trackCount: Int,
     val creatorNickname: String?,
     val specialType: Int = 0,  // 5 = 当前账号的「我喜欢的音乐」
-    val creatorId: Long = -1L  // 歌单创建者 uid，用于确认是不是账号自己的收藏歌单
+    val creatorId: Long = -1L,  // 歌单创建者 uid，用于确认是不是账号自己的收藏歌单
+    /** 播放量（发现页卡片副标题用；个性化歌单不一定下发） */
+    val playCount: Long = 0L,
+    /** 一句话推荐语（copywriter / 简介），发现页大卡副标题用 */
+    val description: String? = null,
+    /** 榜单更新频率（只有排行榜下发，如「每天更新」） */
+    val updateFrequency: String? = null
 )
 /**
  * 专辑详情

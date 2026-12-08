@@ -107,9 +107,9 @@ class MediaSessionManager private constructor(context: Context) {
         }
     }
 
-    /** 委托给 AudioPlaybackService */
-    fun updatePlaybackState(isPlaying: Boolean, position: Long = 0L) {
-        AudioPlaybackService.updatePlaybackState(appContext, isPlaying, position)
+    /** 委托给 AudioPlaybackService。force 用于 seek 这类必须让系统立刻对齐的位置跳变。 */
+    fun updatePlaybackState(isPlaying: Boolean, position: Long = 0L, force: Boolean = false) {
+        AudioPlaybackService.updatePlaybackState(appContext, isPlaying, position, force)
     }
 
     /** 委托给 AudioPlaybackService */

@@ -1,625 +1,685 @@
 package com.qian.jianyin
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.*
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.qian.jianyin.R
-import androidx.compose.ui.res.painterResource
+import androidx.core.view.WindowCompat
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.MochiSearchBarDefaults
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.list.LocalMochiListItemSpacing
+import ui.feice.mochi.list.MochiListColors
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListLeadingStyle
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSectionHeader
+import ui.feice.mochi.list.MochiSelectableRow
+import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.rememberMochiListEditState
+import ui.feice.mochi.list.rows
+import ui.feice.mochi.list.withMochiItemAnimation
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiTitleBar
+import ui.feice.mochi.navigation.MochiTitleBarDefaults
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.rememberMochiHaptics
 
-private val placeholderIds = listOf(R.drawable.miku_1, R.drawable.miku_2, R.drawable.miku_3, R.drawable.miku_4, R.drawable.miku_5, R.drawable.miku_6, R.drawable.miku_7, R.drawable.miku_8, R.drawable.miku_9)
+/** 封面：照 Cirro 的搜索结果行，48dp */
+private val SearchCoverSize = 48.dp
 
-private fun getPlaceholderId(index: Int): Int {
-    return placeholderIds[(index and Int.MAX_VALUE) % placeholderIds.size]
+/** 三个搜索范围：网易云 / bilibili / 两边聚合（和 SearchScope 一一对应） */
+private val SearchScopeLabels = persistentListOf("网易云", "bilibili", "聚合")
+
+private fun SearchScope.labelIndex(): Int = when (this) {
+    SearchScope.NETEASE -> 0
+    SearchScope.BILI -> 1
+    SearchScope.ALL -> 2
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun searchScopeAt(index: Int): SearchScope = when (index) {
+    0 -> SearchScope.NETEASE
+    1 -> SearchScope.BILI
+    else -> SearchScope.ALL
+}
+
+/** 搜索历史 / 推荐每一行的高度由列表行自己给（52dp），这里只定左右边距 */
+private val SearchRowHorizontalPadding = 16.dp
+
+/** 搜索结果一行的稳定标识：有 id 用 id，没有就用播放地址 */
+private fun Song.searchRowKey(): String = if (id.isNotBlank()) id else url
+
+/** 来源文字：原来那一枚小徽标改成行尾的值，位置和配色都交给列表行 */
+private fun SongSource.labelText(): String = when (this) {
+    SongSource.NETEASE -> "网易云"
+    SongSource.BILI -> "Bilibili"
+    SongSource.LOCAL -> "本地"
+    SongSource.QQ -> "QQ 音乐"
+}
+
+/**
+ * 搜索页（mochi 版）
+ *
+ * 排版照 Cirro 的搜索页：
+ * - 静息态最上面是大标题「搜索」，搜索框在它下面；一聚焦或有内容，大标题收起来（高度和透明度一起走弹簧），
+ *   搜索框贴到状态栏下面，和 Cirro 的激活态一致；
+ * - 搜索历史、推荐搜索都是一行一个关键词（放大镜 + 文字），不是芯片；「清除」在小标题右边；
+ * - 正文从头部下沿滚过去时被渐进模糊 + 半透明底色盖住（Cirro 的 progressiveTopBlur + TopShade）；
+ * - 结果一行 = 48dp 封面 + 歌名 + 歌手，来源放行尾。
+ *
+ * 功能照旧：边输边搜（不落历史）、回车或搜索钮落一条历史、历史与推荐都能一点就搜、
+ * 点一首从这首开始放、长按进多选、自动滚到正在播放那一行。
+ * 多选 / 全选 / 下载 / 加歌单照歌单详情页那一套：长按进多选、行首出现勾选圈、顶栏显示「已选择 N 首 / 共 M 首」，
+ * 右下角圆按钮换成「全选」「加入歌单」「下载」，滚动时自动淡出。
+ *
+ * @param innerPadding 外层 Scaffold 让出的内边距，这里只用它的底部（标签栏 + 导航条）
+ */
 @Composable
 fun SearchScreen(
     vm: MusicViewModel,
     innerPadding: PaddingValues
 ) {
+    AppMochiTheme {
+        ProvideMochiOverscroll {
+            SearchPage(vm = vm, bottomInset = innerPadding.calculateBottomPadding())
+        }
+    }
+}
+
+@Composable
+private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
     val context = LocalContext.current
-    var searchText by remember { mutableStateOf("") }
-    val colorScheme = MaterialTheme.colorScheme
-    val focusManager = LocalFocusManager.current
-
-    var isSelectionMode by remember { mutableStateOf(false) }
-    var selectedSongs by remember { mutableStateOf(setOf<Int>()) }
-    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var createPlaylistName by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val haptics = rememberMochiHaptics()
+    val cs = MochiTheme.colorScheme
+    val background = MochiDefaults.groupedBackground()
 
-    fun performSearch(query: String) {
-        vm.executeMultiSourceSearch(query, saveHistory = true)
+    val listState = rememberLazyListState()
+    var searchText by remember { mutableStateOf("") }
+    var fieldFocused by remember { mutableStateOf(false) }
+    // 搜索范围：网易云 / bilibili / 聚合（默认聚合，两个源一起搜）
+    var searchScope by remember { mutableStateOf(SearchScope.ALL) }
+    // 多选状态：key 就是结果里的下标，和原来那套选中逻辑一一对应
+    val edit = rememberMochiListEditState()
+
+    // 这一页是浅底色：状态栏图标跟着主题明暗走
+    val view = LocalView.current
+    val darkScheme = cs.isDark
+    DisposableEffect(view, darkScheme) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previous = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = !darkScheme
+        onDispose {
+            if (previous != null) controller.isAppearanceLightStatusBars = previous
+        }
     }
 
-    fun performSearchWithoutHistory(query: String) {
-        vm.executeMultiSourceSearch(query, saveHistory = false)
+    val results = vm.searchResults
+    val history = vm.searchHistory
+
+    fun selectedSongs(): List<Song> = edit.selected.mapNotNull { key ->
+        (key as? Int)?.let { index -> results.getOrNull(index) }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colorScheme.background)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-        ) {
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { 
-                    searchText = it
-                    if (it.isNotEmpty()) {
-                        performSearchWithoutHistory(it)
-                    } else {
-                        vm.clearSearchResults()
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp, 8.dp),
-                placeholder = { Text("搜索音乐/歌手", color = colorScheme.onSurfaceVariant) },
-                shape = RoundedCornerShape(28.dp),
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = colorScheme.onSurfaceVariant) },
-                trailingIcon = {
-                    if (searchText.isNotEmpty()) {
-                        IconButton(onClick = { 
-                            performSearch(searchText)
-                            focusManager.clearFocus()
-                        }) {
-                            Icon(Icons.Default.Send, null, tint = colorScheme.primary)
-                        }
-                    }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                    focusedBorderColor = colorScheme.primary,
-                    unfocusedBorderColor = colorScheme.outline,
-                    focusedTextColor = colorScheme.onSurface,
-                    unfocusedTextColor = colorScheme.onSurface,
-                ),
-                keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Search
-                ),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        performSearch(searchText)
-                        focusManager.clearFocus()
-                    }
-                )
+    fun exitSelection() {
+        edit.editing = false
+        edit.clear()
+    }
+
+    fun enterSelection(index: Int) {
+        haptics.longPress()
+        edit.clear()
+        edit.editing = true
+        if (index >= 0) edit.toggle(index)
+    }
+
+    fun submitSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        exitSelection()
+        vm.executeMultiSourceSearch(trimmed, saveHistory = true, scope = searchScope)
+        focusManager.clearFocus()
+    }
+
+    fun applyQuery(query: String) {
+        searchText = query
+        submitSearch(query)
+    }
+
+    // 下载：和歌单详情页同一个流程、同一句提示
+    fun downloadSelected() {
+        val songs = selectedSongs()
+        if (songs.isEmpty()) return
+        scope.launch {
+            val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+                DownloadSettingsStore.getCustomUri(context)
+            } else null
+            DownloadStateManager.startDownload(songs.size)
+            DownloadManager.downloadSongs(context, songs, customUri) { index, _, songName, progress ->
+                DownloadStateManager.updateCurrentSong(index, songName)
+                DownloadStateManager.updateProgress(progress)
+            }.onSuccess { downloaded ->
+                val successCount = downloaded.count { it.startsWith("下载完成") }
+                Toast.makeText(context, "下载完成：成功 $successCount 首", Toast.LENGTH_LONG).show()
+                DownloadStateManager.downloadComplete()
+                exitSelection()
+            }.onFailure { e ->
+                Toast.makeText(context, "下载失败：${e.message}", Toast.LENGTH_SHORT).show()
+                DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+            }
+        }
+    }
+
+    // 头部：状态栏 + （多选时的标题栏 / 静息时的大标题）+ 搜索胶囊
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val searchBarHeight = MochiSearchBarDefaults.Height
+    val searchRowTop = 16.dp
+    val searchRowBottom = 8.dp
+    val searchRowHeight = searchBarHeight + searchRowTop + searchRowBottom
+    val titleBarHeight = if (edit.editing) MochiTitleBarDefaults.Height else 0.dp
+    // 搜索范围分段控件：聚焦或有关键词时才出现。高度和透明度两条各走各的：
+    // 收起时先淡出（180ms）再收高度，最后一帧被裁掉的时候早就看不见了，不会硬切
+    val scopeVisible = searchText.isNotEmpty() || fieldFocused
+    val scopeSpace by animateDpAsState(
+        targetValue = if (scopeVisible) 46.dp else 0.dp,
+        animationSpec = MochiSprings.smooth(durationMillis = 300),
+        label = "searchScope"
+    )
+    val scopeAlpha by animateFloatAsState(
+        targetValue = if (scopeVisible) 1f else 0f,
+        animationSpec = MochiSprings.smooth(durationMillis = 180),
+        label = "searchScopeAlpha"
+    )
+    // 实底这一段：标题 / 搜索胶囊 / 范围控件都落在里面，正文从它下面开始
+    val headerSolid = statusBar + titleBarHeight + searchRowHeight + scopeSpace
+    // 下沿渐隐：和底栏那一层反过来，内容从底色里淡进来，不用模糊
+    val headerTail = 32.dp
+    val sectionSpacing = MochiListDefaults.SectionSpacing
+
+    // 正在播放那一行：结果换了、歌换了都重新定位一次
+    val currentSong = vm.currentSong.value
+    val playingIndex = results.indexOfFirst { song ->
+        currentSong != null && (
+            (song.id.isNotBlank() && song.id == currentSong.id) ||
+                (song.url.isNotBlank() && song.url == currentSong.url)
             )
+    }
 
-            // 2. 内容区域逻辑判断
-            if (searchText.isEmpty() && vm.searchResults.isEmpty()) {
-                // 搜索历史与推荐
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = innerPadding
-                ) {
-                    // 搜索历史部分
-                    if (vm.searchHistory.isNotEmpty()) {
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "搜索历史",
-                                    color = colorScheme.onBackground,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                TextButton(onClick = { 
-                                    // 根据 ViewModel 逻辑清空历史
-                                    vm.searchHistory.clear() 
-                                    // 保存清空后的状态到SharedPreferences
-                                    vm.saveSearchHistory()
-                                }) {
-                                    Text("清空", color = colorScheme.primary, fontSize = 12.sp)
-                                }
-                            }
-                            
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                vm.searchHistory.forEach { history ->
-                                    SuggestionTagV2(history, colorScheme) {
-                                        searchText = it
-                                        vm.executeMultiSourceSearch(it)
-                                    }
-                                }
-                            }
-                        }
-                    }
+    val defaultRowColors = MochiListDefaults.colors()
 
-                    // 推荐搜索部分
-                    item {
-                        Spacer(Modifier.height(24.dp))
-                        Text(
-                            "推荐搜索",
-                            color = colorScheme.onBackground,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            vm.recommendedSearches.forEach { tag ->
-                                SuggestionTagV2(tag, colorScheme) {
-                                    searchText = it
-                                    vm.executeMultiSourceSearch(it)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // 3. 搜索结果展示
-                if (vm.isSearching.value) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = colorScheme.primary)
-                    }
-                } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (isSelectionMode) {
-                            CenterAlignedTopAppBar(
-                                title = { Text("已选择 ${selectedSongs.size} 首", fontSize = 18.sp) },
-                                navigationIcon = {
-                                    IconButton(onClick = {
-                                        isSelectionMode = false
-                                        selectedSongs = emptySet()
-                                    }) {
-                                        Icon(Icons.Default.Close, null)
-                                    }
-                                },
-                                actions = {
-                                    IconButton(onClick = {
-                                        val songsToDownload = selectedSongs.mapNotNull { idx ->
-                                            vm.searchResults.getOrNull(idx)
-                                        }
-                                        if (songsToDownload.isNotEmpty()) {
-                                            scope.launch {
-                                                val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                                                    DownloadSettingsStore.getCustomUri(context)
-                                                } else null
-                                                DownloadStateManager.startDownload(songsToDownload.size)
-                                                DownloadManager.downloadSongs(context, songsToDownload, customUri) { index, total, songName, progress ->
-                                                    DownloadStateManager.updateCurrentSong(index, songName)
-                                                    DownloadStateManager.updateProgress(progress)
-                                                }.onSuccess { results ->
-                                                    val successCount = results.count { it.startsWith("下载完成") }
-                                                    val failCount = results.size - successCount
-                                                    Toast.makeText(context, "下载完成：成功 $successCount 首，失败 $failCount 首", Toast.LENGTH_LONG).show()
-                                                    DownloadStateManager.downloadComplete()
-                                                    isSelectionMode = false
-                                                    selectedSongs = emptySet()
-                                                }.onFailure { e ->
-                                                    Toast.makeText(context, "下载失败：${e.message}", Toast.LENGTH_SHORT).show()
-                                                    DownloadStateManager.downloadFailed(e.message ?: "未知错误")
-                                                }
-                                            }
-                                        }
-                                    }) {
-                                        Icon(Icons.Default.Download, null, tint = colorScheme.primary)
-                                    }
-                                    IconButton(onClick = { showAddToPlaylistDialog = true }) {
-                                        Icon(Icons.Default.PlaylistAdd, null, tint = colorScheme.primary)
-                                    }
-                                },
-                                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                                    containerColor = colorScheme.background,
-                                    titleContentColor = colorScheme.onBackground,
-                                    navigationIconContentColor = colorScheme.primary
-                                )
-                            )
-                        }
-                        val searchListState = rememberLazyListState()
-
-                        // 计算当前播放歌曲在搜索结果中的索引
-                        val currentPlayingIndex = vm.currentSong.value?.let { currentSong ->
-                            vm.searchResults.indexOfFirst { song ->
-                                (song.id.isNotBlank() && song.id == currentSong.id) ||
-                                (song.url.isNotBlank() && song.url == currentSong.url)
-                            }.takeIf { it >= 0 }
-                        }
-
-                        // 自动滚动到当前播放歌曲
-                        LaunchedEffect(currentPlayingIndex) {
-                            currentPlayingIndex?.let { index ->
-                                if (index >= 0) {
-                                    kotlinx.coroutines.delay(100)
-                                    searchListState.animateScrollToItem(index.coerceIn(0, (vm.searchResults.size - 1).coerceAtLeast(0)))
-                                }
-                            }
-                        }
-
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            state = searchListState,
-                            contentPadding = innerPadding
-                        ) {
-                            itemsIndexed(vm.searchResults, key = { _, song -> song.id.ifBlank { song.url } }) { index, song ->
-                                val isSelected = selectedSongs.contains(index)
-                                val currentSong = vm.currentSong.value
-                                val isCurrentlyPlaying = remember(currentSong, song.id, song.url) {
-                                    currentSong?.let {
-                                        (song.id.isNotBlank() && song.id == it.id) ||
-                                        (song.url.isNotBlank() && song.url == it.url)
-                                    } ?: false
-                                }
-                                val playingLineHeight by animateDpAsState(
-                                    targetValue = if (isCurrentlyPlaying) 24.dp else 0.dp,
-                                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 300f),
-                                    label = "playingLineHeight"
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .background(
-                                            if (isSelected) colorScheme.primary.copy(alpha = 0.1f)
-                                            else if (isCurrentlyPlaying) colorScheme.primary.copy(alpha = 0.05f)
-                                            else Color.Transparent
-                                        )
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (isSelectionMode) {
-                                                    selectedSongs = if (isSelected) selectedSongs - index else selectedSongs + index
-                                                } else {
-                                                    android.util.Log.d("SearchScreen", "点击歌曲: name=${song.name}, source=${song.source}, url='${song.url}', id=${song.id}")
-                                                    if (song.source == SongSource.NETEASE) {
-                                                        android.util.Log.d("SearchScreen", "调用 playNeteaseSong")
-                                                        vm.playNeteaseSong(song, vm.searchResults)
-                                                    } else {
-                                                        android.util.Log.d("SearchScreen", "调用 playSong")
-                                                        vm.playSong(song, vm.searchResults)
-                                                    }
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (!isSelectionMode) {
-                                                    isSelectionMode = true
-                                                    selectedSongs = setOf(index)
-                                                }
-                                            }
-                                        )
-                                ) {
+    Box(Modifier.fillMaxSize().background(background)) {
+        CompositionLocalProvider(LocalMochiListItemSpacing provides sectionSpacing) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = SearchRowHorizontalPadding,
+                    end = SearchRowHorizontalPadding,
+                    top = headerSolid + headerTail + 6.dp,
+                    bottom = bottomInset + MochiListDefaults.SectionSpacing
+                ),
+                verticalArrangement = Arrangement.spacedBy(sectionSpacing)
+            ) {
+                with(withMochiItemAnimation()) {
+                    when {
+                        // 没关键词也没结果：搜索历史 + 推荐，一行一个关键词（Cirro 的排法）
+                        searchText.isEmpty() && results.isEmpty() -> {
+                            if (history.isNotEmpty()) {
+                                item(key = "history-header") {
                                     Row(
-                                        modifier = Modifier
+                                        Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            .padding(end = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        // 当前播放主题色竖线标识
-                                        if (isCurrentlyPlaying) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(3.dp)
-                                                    .height(playingLineHeight)
-                                                    .background(
-                                                        colorScheme.primary,
-                                                        shape = RoundedCornerShape(2.dp)
-                                                    )
+                                        MochiListSectionHeader("搜索历史", Modifier.weight(1f))
+                                        MochiButton(
+                                            onClick = {
+                                                history.clear()
+                                                vm.saveSearchHistory()
+                                                haptics.tick()
+                                            },
+                                            style = MochiButtonStyle.Text,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                            minHeight = 44.dp
+                                        ) {
+                                            Text(
+                                                text = "清除",
+                                                style = MochiTheme.textStyles.subhead,
+                                                color = cs.primary
                                             )
-                                            Spacer(Modifier.width(12.dp))
-                                        }
-                                        if (isSelectionMode) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) colorScheme.primary else colorScheme.surfaceVariant)
-                                                    .padding(2.dp)
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = "已选择",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                            }
-                                            Spacer(Modifier.width(12.dp))
-                                        }
-                                        AsyncImage(
-                                            model = song.pic,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(if (isSelectionMode) 48.dp else 56.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                                            contentScale = ContentScale.Crop,
-                                            error = painterResource(id = getPlaceholderId(index))
-                                        )
-                                        Column(Modifier.padding(start = if (isSelectionMode) 12.dp else 16.dp).weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(song.name, color = colorScheme.onBackground, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                SourceBadge(song.source, colorScheme)
-                                            }
-                                            Text(song.artist, color = colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
                                         }
                                     }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        thickness = 0.5.dp,
-                                        color = colorScheme.outlineVariant
+                                }
+                                mochiListSection(key = "history") {
+                                    rows(count = history.size, key = { index -> history[index] }) { index ->
+                                        val keyword = history[index]
+                                        MochiListRow(
+                                            title = keyword,
+                                            onClick = { applyQuery(keyword) },
+                                            leading = { MochiIcon("search") }
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "suggest-header") {
+                                MochiListSectionHeader("推荐搜索")
+                            }
+                            mochiListSection(key = "suggest") {
+                                rows(
+                                    count = vm.recommendedSearches.size,
+                                    key = { index -> vm.recommendedSearches[index] }
+                                ) { index ->
+                                    val keyword = vm.recommendedSearches[index]
+                                    MochiListRow(
+                                        title = keyword,
+                                        onClick = { applyQuery(keyword) },
+                                        leading = { MochiIcon("search") }
                                     )
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-    }
 
-    if (showAddToPlaylistDialog) {
-        val otherPlaylists = PlaylistDataStore.getAll(context).filter {
-            !it.id.startsWith("local_") || it.isLocalPlaylist
-        }
-        AlertDialog(
-            onDismissRequest = { showAddToPlaylistDialog = false },
-            title = { Text("添加到歌单") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    if (otherPlaylists.isEmpty()) {
-                        Text("没有其他歌单可添加", modifier = Modifier.padding(vertical = 16.dp))
-                    } else {
-                        otherPlaylists.forEach { targetPlaylist ->
-                            val placeholderId = getPlaceholderId(targetPlaylist.id.hashCode())
-                            ListItem(
-                                headlineContent = { Text(targetPlaylist.name) },
-                                supportingContent = { Text("${targetPlaylist.songs.size} 首歌曲") },
-                                leadingContent = {
-                                    AsyncImage(
-                                        model = targetPlaylist.coverPic,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(colorScheme.surfaceVariant),
-                                        contentScale = ContentScale.Crop,
-                                        error = painterResource(id = placeholderId)
+                        vm.isSearching.value -> item(key = "loading") {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 64.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MochiActivityIndicator(size = 28.dp, color = cs.primary)
+                            }
+                        }
+
+                        results.isEmpty() -> item(key = "empty") {
+                            MochiEmptyState(
+                                title = "没有找到「$searchText」",
+                                modifier = Modifier.padding(vertical = 32.dp),
+                                message = "换个关键词再试试。",
+                                icon = {
+                                    MochiIcon(
+                                        name = "search",
+                                        tint = cs.onSurfaceVariant,
+                                        size = 44.dp,
+                                        contentDescription = null
                                     )
-                                },
-                                modifier = Modifier.clickable {
-                                    val songsToAdd = selectedSongs.mapNotNull { idx ->
-                                        vm.searchResults.getOrNull(idx)
-                                    }
-                                    var addedCount = 0
-                                    songsToAdd.forEach { s ->
-                                        if (PlaylistDataStore.addSongToPlaylist(context, targetPlaylist.id, s)) {
-                                            addedCount++
-                                        }
-                                    }
-                                    showAddToPlaylistDialog = false
-                                    isSelectionMode = false
-                                    selectedSongs = emptySet()
-                                    Toast.makeText(context, "已添加 $addedCount 首歌曲到 ${targetPlaylist.name}", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    ListItem(
-                        headlineContent = { Text("添加到当前播放列表", color = colorScheme.primary) },
-                        leadingContent = {
-                            Icon(Icons.Default.QueuePlayNext, null, tint = colorScheme.primary)
-                        },
-                        modifier = Modifier.clickable {
-                            val songsToAdd = selectedSongs.mapNotNull { idx ->
-                                vm.searchResults.getOrNull(idx)
-                            }
-                            songsToAdd.forEach { song ->
-                                vm.addNextToQueue(song)
-                            }
-                            showAddToPlaylistDialog = false
-                            isSelectionMode = false
-                            selectedSongs = emptySet()
-                            Toast.makeText(context, "已添加 ${songsToAdd.size} 首歌曲到播放队列", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("创建新歌单", color = colorScheme.primary) },
-                        leadingContent = {
-                            Icon(Icons.Default.Add, null, tint = colorScheme.primary)
-                        },
-                        modifier = Modifier.clickable {
-                            showAddToPlaylistDialog = false
-                            createPlaylistName = ""
-                            showCreatePlaylistDialog = true
-                        }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAddToPlaylistDialog = false }) {
-                    Text("取消")
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    }
 
-    if (showCreatePlaylistDialog) {
-        AlertDialog(
-            onDismissRequest = { showCreatePlaylistDialog = false },
-            title = { Text("创建新歌单") },
-            text = {
-                OutlinedTextField(
-                    value = createPlaylistName,
-                    onValueChange = { createPlaylistName = it },
-                    label = { Text("歌单名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (createPlaylistName.isNotBlank()) {
-                            val newPlaylist = PlaylistDataStore.createPlaylist(context, createPlaylistName.trim())
-                            val songsToAdd = selectedSongs.mapNotNull { idx ->
-                                vm.searchResults.getOrNull(idx)
-                            }
-                            var addedCount = 0
-                            songsToAdd.forEach { s ->
-                                if (PlaylistDataStore.addSongToPlaylist(context, newPlaylist.id, s)) {
-                                    addedCount++
+                        else -> mochiListSection(
+                            key = "results",
+                            header = "搜索结果",
+                            footer = "共 ${results.size} 首"
+                        ) {
+                            rows(
+                                count = results.size,
+                                key = { index -> "${results[index].searchRowKey()}#$index" }
+                            ) { index ->
+                                val song = results[index]
+                                val playing =
+                                    (song.id.isNotBlank() && song.id == currentSong?.id) ||
+                                        (song.url.isNotBlank() && song.url == currentSong?.url)
+                                // 正在播放这一行换成底栏选中标签那套底色，和歌单页一致
+                                val rowColors = if (playing) {
+                                    remember(cs) {
+                                        MochiListColors(
+                                            container = cs.secondaryContainer,
+                                            content = cs.onSecondaryContainer,
+                                            secondary = cs.onSecondaryContainer.copy(alpha = 0.72f),
+                                            divider = cs.outlineVariant.copy(alpha = 0.6f),
+                                            highlight = cs.onSecondaryContainer.copy(alpha = 0.08f),
+                                            accent = cs.onSecondaryContainer,
+                                            destructive = cs.error
+                                        )
+                                    }
+                                } else {
+                                    defaultRowColors
+                                }
+                                if (edit.editing) {
+                                    // 多选态和歌单页一样：行首是勾选圈，点行就是勾 / 取消
+                                    MochiSelectableRow(
+                                        state = edit,
+                                        key = index,
+                                        title = song.name,
+                                        subtitle = song.artist.takeIf { it.isNotBlank() },
+                                        leading = { SearchRowCover(song = song, playing = playing) },
+                                        colors = rowColors
+                                    )
+                                } else {
+                                    MochiListRow(
+                                        title = song.name,
+                                        subtitle = song.artist.takeIf { it.isNotBlank() },
+                                        value = song.source.labelText(),
+                                        leadingStyle = MochiListLeadingStyle.Tile,
+                                        leadingSize = SearchCoverSize,
+                                        leading = { SearchRowCover(song = song, playing = playing) },
+                                        colors = rowColors,
+                                        onClick = {
+                                            if (song.source == SongSource.NETEASE) {
+                                                vm.playNeteaseSong(song, results.toList())
+                                            } else {
+                                                vm.playSong(song, results.toList())
+                                            }
+                                        },
+                                        // 长按进多选：整行都能按（和歌单页同一个手势）
+                                        modifier = Modifier.pointerInput(index) {
+                                            detectTapGestures(onLongPress = { enterSelection(index) })
+                                        }
+                                    )
                                 }
                             }
-                            showCreatePlaylistDialog = false
-                            isSelectionMode = false
-                            selectedSongs = emptySet()
-                            Toast.makeText(context, "已创建歌单并添加 $addedCount 首歌曲", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    enabled = createPlaylistName.isNotBlank()
-                ) {
-                    Text("创建并添加")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("取消")
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    }
-}
-
-@Composable
-fun SuggestionTagV2(text: String, cs: ColorScheme, onClick: (String) -> Unit) {
-    Surface(
-        onClick = { onClick(text) },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.padding(vertical = 4.dp)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            fontSize = 13.sp,
-            color = cs.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-fun SongItemViewV2(song: Song, cs: ColorScheme, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onClick() }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AsyncImage(
-                model = song.pic,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop,
-                error = painterResource(id = getPlaceholderId((song.id ?: song.url).hashCode()))
-            )
-            
-            Column(
-                Modifier
-                    .padding(start = 16.dp)
-                    .weight(1f)
-            ) {
-                Text(
-                    text = song.name,
-                    color = cs.onSurface, // 主要文字
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = song.artist,
-                        color = cs.onSurfaceVariant, // 次要文字
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // 分p视频标识
-                    if (song.isPartOfMultiPage) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Badge(
-                            containerColor = cs.primaryContainer,
-                            contentColor = cs.onPrimaryContainer
-                        ) {
-                            Text("P${song.pageIndex}/${song.pageCount}", fontSize = 10.sp)
                         }
                     }
                 }
             }
         }
-        
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            thickness = 0.5.dp,
-            color = cs.outlineVariant // 动态分割线颜色
-        )
+
+        // 固定的一段：大标题 / 多选标题栏 + 搜索胶囊
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                // 实底盖住滚上来的正文，下沿再拉一条 32dp 的渐隐，内容从底色里淡进来
+                .drawBehind {
+                    drawRect(background)
+                    val tail = headerTail.toPx()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to background,
+                            1f to Color.Transparent,
+                            startY = size.height,
+                            endY = size.height + tail
+                        ),
+                        topLeft = Offset(0f, size.height),
+                        size = Size(size.width, tail)
+                    )
+                }
+        ) {
+            if (edit.editing) {
+                // 多选：和歌单详情页同一个顶栏 —— 返回退出、标题是已选数量、「完成」收尾
+                MochiTitleBar(
+                    title = "已选择 ${edit.selected.size} 首",
+                    subtitle = "共 ${results.size} 首",
+                    navigationIcon = { MochiBackButton(onClick = { exitSelection() }) },
+                    actions = {
+                        MochiBarIconButton(onClick = { exitSelection() }) {
+                            Text(
+                                text = "完成",
+                                style = MochiTheme.textStyles.labelLarge,
+                                color = cs.primary
+                            )
+                        }
+                    },
+                    background = Color.Transparent
+                )
+            } else {
+                // 不再摆大标题：搜索框直接贴状态栏，只留一条状态栏的呼吸
+                Spacer(Modifier.height(statusBar))
+            }
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { fieldFocused = it.hasFocus }
+                    .padding(
+                        start = SearchRowHorizontalPadding,
+                        end = SearchRowHorizontalPadding,
+                        top = searchRowTop,
+                        bottom = searchRowBottom
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MochiSearchBar(
+                    query = searchText,
+                    onQueryChange = { value ->
+                        searchText = value
+                        if (edit.editing) exitSelection()
+                        if (value.isEmpty()) {
+                            vm.clearSearchResults()
+                        } else {
+                            // 边输边搜不落历史，和原来一样
+                            vm.executeMultiSourceSearch(value, saveHistory = false)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    placeholder = "搜索音乐 / 歌手",
+                    cancelText = "清空",
+                    onSearch = { query -> submitSearch(query) },
+                    onCancel = { vm.clearSearchResults() }
+                )
+                if (searchText.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    MochiIconButton(
+                        onClick = { submitSearch(searchText) },
+                        style = MochiButtonStyle.Filled,
+                        size = searchBarHeight
+                    ) {
+                        MochiIcon(
+                            name = "search",
+                            contentDescription = "搜索",
+                            tint = cs.onPrimary,
+                            size = 16.dp,
+                            style = MochiIconStyle.Filled
+                        )
+                    }
+                }
+            }
+
+            // 搜索范围：网易云 / bilibili / 聚合。换一个就按当前关键词重搜
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(scopeSpace)
+                    // 高度收拢时把控件裁掉，配下面的淡出，不会压到列表上
+                    .clipToBounds(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                if (scopeSpace > 0.dp) {
+                    MochiSegmentedControl(
+                        selectedIndex = searchScope.labelIndex(),
+                        onSelect = { index ->
+                            val next = searchScopeAt(index)
+                            if (next != searchScope) {
+                                searchScope = next
+                                if (searchText.isNotBlank()) {
+                                    vm.executeMultiSourceSearch(searchText, saveHistory = false, scope = next)
+                                }
+                            }
+                        },
+                        items = SearchScopeLabels,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SearchRowHorizontalPadding, vertical = 3.dp)
+                            .graphicsLayer {
+                                alpha = scopeAlpha
+                                translationY = -(1f - scopeAlpha) * 8.dp.toPx()
+                            }
+                    )
+                }
+            }
+        }
+
+        // 右下角圆按钮：平时「选择」，多选态换成「全选」「下载」，
+        // 滚动时自动淡出、停下再回来 —— 和歌单详情页一致
+        val allSelected = results.isNotEmpty() && edit.selected.size >= results.size
+        val isScrolling by remember(listState) {
+            derivedStateOf { listState.isScrollInProgress }
+        }
+        AnimatedVisibility(
+            visible = !isScrolling && results.isNotEmpty(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = bottomInset + 16.dp),
+            enter = fadeIn(animationSpec = MochiSprings.smooth(220)) +
+                scaleIn(initialScale = 0.9f, animationSpec = MochiSprings.snappy(320)),
+            exit = fadeOut(animationSpec = MochiSprings.smooth(160)) +
+                scaleOut(targetScale = 0.9f, animationSpec = MochiSprings.smooth(180))
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                if (edit.editing) {
+                    FloatingCircleButton(
+                        icon = if (allSelected) "remove-circle" else "checkmark-done",
+                        description = if (allSelected) "取消全选" else "全选",
+                        onClick = {
+                            if (allSelected) {
+                                edit.clear()
+                            } else {
+                                edit.selectAll(results.indices.toList())
+                            }
+                        }
+                    )
+                    FloatingCircleButton(
+                        icon = "download",
+                        description = "下载选中",
+                        onClick = { downloadSelected() }
+                    )
+                } else {
+                    FloatingCircleButton(
+                        icon = "checkmark-circle",
+                        description = "选择歌曲",
+                        onClick = { enterSelection(-1) }
+                    )
+                }
+            }
+        }
+    }
+
+    // 自动滚到正在播放那一行：结果列表里一行就是一条列表项，下标能直接对上
+    LaunchedEffect(playingIndex, results.size) {
+        if (playingIndex >= 0 && results.isNotEmpty()) {
+            delay(120)
+            runCatching { listState.animateScrollToItem(playingIndex) }
+        }
+    }
+
+}
+
+/**
+ * 结果行首的封面：正在播放时，左下角盖一枚 primaryContainer 胶囊的跳动条 ——
+ * 和资料库「最近最爱」的封面是同一套表示，不在行尾另挂一个。
+ */
+@Composable
+private fun SearchRowCover(song: Song, playing: Boolean) {
+    val scheme = MochiTheme.colorScheme
+    Box(Modifier.size(SearchCoverSize)) {
+        MochiCover(url = song.pic, size = SearchCoverSize, corner = 12.dp)
+        if (playing) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(4.dp)
+                    .clip(MochiRoundedRectangle(8.dp))
+                    .background(scheme.primaryContainer)
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
+            ) {
+                PlayingBars(color = scheme.onPrimaryContainer)
+            }
+        }
     }
 }
 
+/** 页面右下角那颗圆按钮：primaryContainer 底、纯图标、按下不出水波，和歌单页同一套 */
 @Composable
-fun SourceBadge(source: SongSource, cs: ColorScheme) {
-    val badgeText = when (source) {
-        SongSource.NETEASE -> "NetEase"
-        SongSource.BILI -> "Bilibili"
-        SongSource.LOCAL -> "Local"
-        SongSource.QQ -> "QQMusic"
-    }
-    Badge(
-        containerColor = cs.primaryContainer,
-        contentColor = cs.onPrimaryContainer
+private fun FloatingCircleButton(
+    icon: String,
+    description: String,
+    onClick: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(scheme.primaryContainer)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
     ) {
-        Text(badgeText, fontSize = 10.sp)
+        MochiIcon(
+            name = icon,
+            contentDescription = null,
+            tint = scheme.onPrimaryContainer,
+            size = 20.dp,
+            style = MochiIconStyle.Filled
+        )
     }
 }

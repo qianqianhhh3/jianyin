@@ -52,6 +52,34 @@ object PlaylistChangeSync : PlaylistMutationListener {
         LocalPlaylistMutationQueue.enqueue(context, playlistId, key, added)
     }
 
+    /** 这个歌单还有没有没推上去的本地增删（有的话同步时不要拿云端数据盖掉本地） */
+    fun hasPending(context: Context, playlistId: String): Boolean =
+        LocalPlaylistMutationQueue.peek(context, playlistId).isNotEmpty()
+
+    /**
+     * 点红心 / 取消红心时立刻把这一首推给网易云（不等下次进歌单的批量 flush）。
+     *
+     * 成功就把这首歌的待推记录从队列里清掉，免得下次进「我喜欢的」再重复推一次；
+     * 失败就留着，交给 [flush] 下次进歌单时补。
+     *
+     * @return true = 云端已经接受这次变更（或者是本地歌、没登录，本来就没有云端对端）
+     */
+    suspend fun pushLikeNow(context: Context, song: Song, liked: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val key = songKey(song)?.toLongOrNull()?.takeIf { it > 0L } ?: return@withContext true
+            if (!NeteaseApiService.isLoggedIn) return@withContext true
+
+            val ok = NeteaseApiService.setSongLiked(key, liked)
+            if (ok) {
+                val favoritesId = PlaylistDataStore.FAVORITES_PLAYLIST_ID
+                val done = LocalPlaylistMutationQueue.peek(context, favoritesId)
+                    .filter { it.songKey == key.toString() }
+                LocalPlaylistMutationQueue.consume(context, favoritesId, done)
+            }
+            Log.i(TAG, "like now id=$key liked=$liked ok=$ok")
+            ok
+        }
+
     /**
      * 把该歌单积攒的增删一次性推给账号。
      *

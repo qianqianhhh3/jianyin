@@ -21,9 +21,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
@@ -45,7 +50,33 @@ import com.qian.jianyin.playback.BluetoothDisconnectReceiver
 import com.qian.jianyin.playback.FadeCurve
 import com.qian.jianyin.ui.ThemeColorUtil
 import com.qian.jianyin.DownloadSettingsStore
+import com.qian.jianyin.sync.PlaylistChangeSync
 import com.qian.jianyin.util.VibrationManager
+import android.widget.Toast
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/**
+ * 播放页可见时的位置快照周期。
+ * 全屏进度条按这个精度推进足够顺滑（4 分钟的歌，250ms 只走 0.1%），
+ * 行内逐字高亮由 AppleMusicActiveLine 自己帧级插值，不吃快照频率。
+ */
+private const val POSITION_TICK_FOREGROUND_MS = 250L
+
+/** 纯后台时的周期：只用来推进歌词行和桌面歌词。 */
+private const val POSITION_TICK_BACKGROUND_MS = 1000L
+
+/** 搜索范围：只搜网易云、只搜 bilibili，或者两边聚合 */
+enum class SearchScope { NETEASE, BILI, ALL }
+
+/** 一次搜索最多留多少首：多源合并、按匹配度排序后截这一刀 */
+private const val SEARCH_RESULT_LIMIT = 200
+
+/** bilibili 搜索结果翻几页（接口每页 20 条，翻页才能拿到更多） */
+private const val SEARCH_BILI_PAGES = 3
+
+/** 网易云一次取多少首（接口单页上限 100） */
+private const val SEARCH_NETEASE_PAGE = 100
 
 // 歌单队列项数据类
 data class PlaylistQueueItem(
@@ -137,6 +168,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // 收藏状态
     val isCurrentSongFavorited = mutableStateOf(false)
 
+    /** 红心请求还在路上：星标压暗、不接受重复点击 */
+    val isFavoriteBusy = mutableStateOf(false)
+
     // 推荐搜索词
     val recommendedSearches = listOf("周杰伦", "陈奕迅", "林俊杰", "五月天", "邓紫棋", "告白气球", "十周年", "平凡之路")
 
@@ -161,6 +195,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val gson = Gson()
     private var progressJob: Job? = null
     private var searchJob: Job? = null
+
+    /** 当前登记了高频位置消费者的界面数（播放页可见时为 1）。 */
+    @Volatile
+    private var foregroundPositionConsumers = 0
 
     // 音量包络：播放/暂停、切歌、音频焦点的渐变统一由它处理
     private val audioFader by lazy {
@@ -217,7 +255,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadDataFromPrefs()
-        
+
+        // 换歌就把红心状态重新读一遍：只在某一条播放路径里检查会漏
+        // （上一首 / 下一首、恢复上次播放、从推送启动），星标就会停在上一首的状态上
+        viewModelScope.launch {
+            snapshotFlow { currentSong.value?.id to currentSong.value?.url }
+                .distinctUntilChanged()
+                .collect { checkIfCurrentSongIsFavorited() }
+        }
+
         // 加载保存的进度条样式
         loadProgressBarStyle()
         
@@ -420,16 +466,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         Log.d("MusicVM", "已清除${biliPlaylists.size}个过期的B站歌单")
     }
 
-    suspend fun syncBiliPlaylists(): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
+    /**
+     * 同步 B 站收藏夹。
+     *
+     * @param refreshSongs 手动同步传 true：连每个收藏夹的视频一起拉（分 p 展开较慢，所以同时最多 2 个），
+     *   按云端顺序覆盖本地；自动同步仍只拉元数据。
+     */
+    suspend fun syncBiliPlaylists(
+        refreshSongs: Boolean = false
+    ): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
         try {
             val context = getApplication<Application>()
             val metas = BiliPlaylistSyncManager.getUserPlaylistMetas(context)
             if (metas != null) {
-                // 只同步收藏夹元数据：歌曲留给进入歌单时刷新（分p展开较慢）
+                // 手动同步：先把没推上去的本地增删推掉，再拉云端顺序；缓存也一并作废
+                if (refreshSongs) {
+                    BiliPlaylistSyncManager.clearCache(context)
+                    metas.map { it.id }.forEach { id ->
+                        runCatching { PlaylistChangeSync.flush(context, id) }
+                    }
+                }
+                val cloudSongsById = if (refreshSongs) {
+                    prefetchBiliSongs(context, metas.map { it.id })
+                } else {
+                    emptyMap()
+                }
                 // 倒序保存，保持服务端返回的顺序（save 是头插）
                 metas.asReversed().forEach { meta ->
                     val existing = PlaylistDataStore.getPlaylistById(context, meta.id)
-                    val keptSongs = existing?.songs ?: emptyList()
+                    val keptSongs = cloudSongsById[meta.id]?.takeIf { it.isNotEmpty() }
+                        ?: existing?.songs ?: emptyList()
                     val keptCover = meta.coverPic.ifBlank {
                         existing?.coverPic.orEmpty().ifBlank {
                             keptSongs.firstOrNull()?.pic.orEmpty()
@@ -451,7 +517,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun syncNeteaseUserPlaylists(): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
+    /** 并发拉一批 B 站收藏夹的视频；失败或空结果保留本地旧数据 */
+    private suspend fun prefetchBiliSongs(
+        context: Context,
+        playlistIds: List<String>
+    ): Map<String, List<Song>> = coroutineScope {
+        val permits = Semaphore(2)
+        playlistIds
+            .map { id ->
+                async {
+                    permits.withPermit {
+                        val folderId = id.removePrefix("bili_").toLongOrNull()
+                        val songs = if (folderId == null) {
+                            emptyList()
+                        } else {
+                            runCatching {
+                                BiliPlaylistSyncManager.fetchPlaylistItems(
+                                    context,
+                                    folderId,
+                                    forceRefresh = true
+                                )
+                            }.getOrNull().orEmpty()
+                        }
+                        id to songs
+                    }
+                }
+            }
+            .awaitAll()
+            .filter { it.second.isNotEmpty() }
+            .toMap()
+    }
+
+    /**
+     * 同步网易云账号的歌单。
+     *
+     * @param refreshSongs 手动同步（资料库右上角）传 true：连每个歌单的歌曲一起拉，
+     *   按云端顺序覆盖本地。只拉元数据的话，同步完点进歌单看到的还是本地旧顺序，
+     *   跟云端对不上 —— 这就是「同步了但顺序不对」的来源。
+     *   登录后的自动同步保持 false：几十个歌单全量拉一遍太慢。
+     */
+    suspend fun syncNeteaseUserPlaylists(
+        refreshSongs: Boolean = false
+    ): List<UserSyncedPlaylist>? = withContext(Dispatchers.IO) {
         try {
             val context = getApplication<Application>()
             val userId = NeteaseApiService.getCurrentUserId()
@@ -463,7 +570,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val likedPlaylist = playlists.firstOrNull { isLikedPlaylist(it, userId) }
             val syncedPlaylists = mutableListOf<UserSyncedPlaylist>()
 
-            // 只同步歌单元数据：歌曲留给进入歌单时刷新，避免同步一次要等几十个歌单的歌曲
+            // 手动同步：先把本地攒着没推的增删推上去，再拉云端。
+            // 队列里堆着历史条目的话（以前 flush 从来没被调用过），云端拿回来的不是最终状态，
+            // 顺序也会跟着不对。
+            if (refreshSongs) {
+                (listOf(PlaylistDataStore.FAVORITES_PLAYLIST_ID) + playlists.map { it.id })
+                    .forEach { id -> runCatching { PlaylistChangeSync.flush(context, id) } }
+            }
+
+            // 手动同步：把各歌单的云端歌曲并发拉下来（同时最多 3 个）
+            val cloudSongsById = if (refreshSongs) {
+                prefetchNeteaseSongs(context, playlists.map { it.id }.filter { it != likedPlaylist?.id })
+            } else {
+                emptyMap()
+            }
+
             // 倒序保存，保持服务端返回的顺序（save 是头插）
             playlists.asReversed().forEach { pl ->
                 if (likedPlaylist != null && pl.id == likedPlaylist.id) {
@@ -473,17 +594,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         .getLikedSongs(userId, pl.id)
                         .map { it.toSong() }
                     if (likedSongs.isNotEmpty()) {
-                        mergedCount += PlaylistDataStore.mergeIntoSyncFavorites(context, likedSongs)
+                        if (refreshSongs) {
+                            // 手动同步：本地增删刚推完，就按云端顺序整份重建。
+                            // 合并那套是往最前面插新歌、老歌原地不动，同步几次顺序必然和云端不一样。
+                            if (PlaylistChangeSync.hasPending(
+                                    context,
+                                    PlaylistDataStore.FAVORITES_PLAYLIST_ID
+                                )
+                            ) {
+                                Log.w("MusicVM", "收藏还有没推上去的增删，这次先并进去，顺序下次对齐")
+                                mergedCount +=
+                                    PlaylistDataStore.mergeIntoSyncFavorites(context, likedSongs)
+                            } else {
+                                PlaylistDataStore.replaceFavorites(context, likedSongs)
+                                Log.i("MusicVM", "我喜欢的按云端顺序重建 ${likedSongs.size} 首")
+                            }
+                        } else {
+                            mergedCount += PlaylistDataStore.mergeIntoSyncFavorites(context, likedSongs)
+                        }
                     }
                     PlaylistDataStore.delete(context, pl.id)
                     return@forEach
                 }
                 val existing = PlaylistDataStore.getPlaylistById(context, pl.id)
+                val cloudSongs = cloudSongsById[pl.id]?.takeIf { it.isNotEmpty() }
+                cloudSongs?.let { Log.i("MusicVM", "歌单「${pl.name}」按云端顺序刷成 ${it.size} 首") }
                 val playlist = UserSyncedPlaylist(
                     id = pl.id,
                     name = pl.name,
                     coverPic = pl.picUrl.ifBlank { existing?.coverPic.orEmpty() },
-                    songs = existing?.songs ?: emptyList()
+                    songs = cloudSongs ?: existing?.songs ?: emptyList()
                 )
                 PlaylistDataStore.save(context, playlist)
                 syncedPlaylists.add(playlist)
@@ -497,6 +637,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.e("MusicVM", "同步网易云歌单失败", e)
             null
         }
+    }
+
+    /** 并发拉一批网易云歌单的歌曲；拉失败或空结果的不放进 map，保留本地旧数据 */
+    private suspend fun prefetchNeteaseSongs(
+        context: Context,
+        playlistIds: List<String>
+    ): Map<String, List<Song>> = coroutineScope {
+        val permits = Semaphore(3)
+        playlistIds
+            .map { id ->
+                async {
+                    permits.withPermit {
+                        id to (runCatching { PlaylistSyncManager.fetchPlaylist(id) }
+                            .getOrNull().orEmpty())
+                    }
+                }
+            }
+            .awaitAll()
+            .filter { it.second.isNotEmpty() }
+            .toMap()
     }
 
     /**
@@ -830,6 +990,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val roundedSpeed = (clampedSpeed * 10).toInt().toFloat() / 10.0f
         playbackSpeed.value = roundedSpeed
         player.setPlaybackSpeed(roundedSpeed)
+        // 会话按这个速率外推位置，不传的话系统面板的进度会走偏
+        AudioPlaybackService.updatePlaybackSpeed(roundedSpeed)
         savePlaybackSpeed(roundedSpeed)
         Log.d("MusicVM", "设置播放速度: ${roundedSpeed}x")
     }
@@ -857,27 +1019,53 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val savedSpeed = sharedPreferences.getFloat("playback_speed", 1.0f)
         playbackSpeed.value = savedSpeed
         player.setPlaybackSpeed(savedSpeed)
+        AudioPlaybackService.updatePlaybackSpeed(savedSpeed)
         Log.d("MusicVM", "加载播放速度: ${savedSpeed}x")
     }
     
         /**
-     * 切换当前歌曲的收藏状态
+     * 切换当前歌曲的收藏状态。
+     *
+     * 顺序是「界面先动，网络再追」：
+     * 1. 星标和本地「我喜欢的」立刻改（资料库靠 PlaylistDataStore.revision 自己刷新）；
+     * 2. 登录了网易云，就马上把这一首推给 /api/radio/like（eapi，见 NeteaseClient.likeSong）；
+     * 3. 推送失败就把本地和星标退回原样，变更留在待推队列里，下次进歌单补。
+     * 以前只写本地、从来不发请求，所以点了收藏云端一直没动。
      */
     fun toggleFavoriteCurrentSong() {
         val song = currentSong.value ?: return
         val context = getApplication<Application>()
         VibrationManager.doubleTap(context)
-        
-        if (PlaylistDataStore.isSongInFavorites(context, song)) {
-            // 如果已经在收藏中，则移除
-            PlaylistDataStore.removeFromFavorites(context, song)
-            isCurrentSongFavorited.value = false
-            Log.d("MusicVM", "已从收藏移除: ${song.name}")
-        } else {
-            // 如果不在收藏中，则添加
-            PlaylistDataStore.addToFavorites(context, song)
-            isCurrentSongFavorited.value = true
-            Log.d("MusicVM", "已添加到收藏: ${song.name}")
+        // 上一次请求还没回来就别叠着发，免得图标和云端对不上
+        if (isFavoriteBusy.value) return
+
+        val nextLiked = !PlaylistDataStore.isSongInFavorites(context, song)
+        isCurrentSongFavorited.value = nextLiked
+        if (nextLiked) PlaylistDataStore.addToFavorites(context, song)
+        else PlaylistDataStore.removeFromFavorites(context, song)
+        Log.d("MusicVM", if (nextLiked) "收藏: ${song.name}" else "取消收藏: ${song.name}")
+
+        // 本地文件、B 站视频没有网易云的云端对端，纯本地收藏就够了
+        val hasCloudSide = song.source == SongSource.NETEASE &&
+            (song.id.toLongOrNull() ?: 0L) > 0L &&
+            NeteaseApiService.isLoggedIn
+        if (!hasCloudSide) return
+
+        isFavoriteBusy.value = true
+        viewModelScope.launch {
+            val ok = PlaylistChangeSync.pushLikeNow(context, song, nextLiked)
+            if (!ok) {
+                // 云端没写进去：图标和本地都退回去，别让用户以为已经同步好了
+                if (currentSong.value?.id == song.id) isCurrentSongFavorited.value = !nextLiked
+                if (nextLiked) PlaylistDataStore.removeFromFavorites(context, song)
+                else PlaylistDataStore.addToFavorites(context, song)
+                Toast.makeText(
+                    getApplication(),
+                    if (nextLiked) "收藏没同步到网易云，稍后重试" else "取消收藏没同步到网易云，稍后重试",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            isFavoriteBusy.value = false
         }
     }
     
@@ -1047,7 +1235,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     
-    fun executeMultiSourceSearch(query: String, saveHistory: Boolean = true) {
+    fun executeMultiSourceSearch(
+        query: String,
+        saveHistory: Boolean = true,
+        scope: SearchScope = SearchScope.ALL
+    ) {
         if (query.isBlank()) return
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
@@ -1056,9 +1248,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             val lowerQuery = query.lowercase()
             
-            val neteaseResults = try {
+            val neteaseResults = if (scope == SearchScope.BILI) emptyList() else try {
                 withContext(Dispatchers.IO) {
-                    val results = NeteaseApiService.searchSongs(query, limit = 50)
+                    val results = NeteaseApiService.searchSongs(query, limit = SEARCH_NETEASE_PAGE)
                     results.map { neteaseSong ->
                         Song(
                             id = neteaseSong.id,
@@ -1075,72 +1267,61 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 emptyList()
             }
             
-            val biliResults = try {
+            val biliResults = if (scope == SearchScope.NETEASE) emptyList() else try {
                 withContext(Dispatchers.IO) {
                     val biliApi = BiliApi.getInstance(getApplication())
-                    val searchResult = biliApi.searchVideos(query, page = 1)
-                    Log.d("MusicVM", "B站搜索完成: query=$query, 结果数=${searchResult.items.size}")
-                    searchResult.items.map { item ->
-                        val coverUrl = if (item.pic.startsWith("//")) "https:${item.pic}" else item.pic
-                        Log.d("MusicVM", "B站结果: title=${item.title}, bvid=${item.bvid}, pic=${coverUrl.take(100)}")
-                        Song(
-                            id = item.bvid,
-                            name = item.title,
-                            artist = item.owner,
-                            url = "",
-                            pic = coverUrl,
-                            source = SongSource.BILI,
-                            isBiliVideo = true,
-                            bvid = item.bvid,
-                            cid = item.cid
-                        )
+                    val songs = mutableListOf<Song>()
+                    val seen = HashSet<String>()
+                    // 接口一页只给 20 条，往下翻几页凑数量；某一页失败就停在已经拿到的那些
+                    for (page in 1..SEARCH_BILI_PAGES) {
+                        val pageResult = try {
+                            biliApi.searchVideos(query, page = page)
+                        } catch (e: Exception) {
+                            Log.e("MusicVM", "B站搜索第 $page 页失败: ${e.message}", e)
+                            break
+                        }
+                        Log.d("MusicVM", "B站搜索第 $page 页: ${pageResult.items.size} 条")
+                        pageResult.items.forEach { item ->
+                            if (!seen.add(item.bvid)) return@forEach
+                            val coverUrl = if (item.pic.startsWith("//")) "https:${item.pic}" else item.pic
+                            songs.add(
+                                Song(
+                                    id = item.bvid,
+                                    name = item.title,
+                                    artist = item.owner,
+                                    url = "",
+                                    pic = coverUrl,
+                                    source = SongSource.BILI,
+                                    isBiliVideo = true,
+                                    bvid = item.bvid,
+                                    cid = item.cid
+                                )
+                            )
+                        }
+                        // 不满一页说明到头了，别再空翻
+                        if (pageResult.items.size < 20) break
                     }
+                    Log.d("MusicVM", "B站搜索完成: query=$query, 结果数=${songs.size}")
+                    songs
                 }
             } catch (e: Exception) {
                 Log.e("MusicVM", "B站搜索失败: ${e.message}", e)
                 emptyList()
             }
             
-            val localResults = try {
-                val librarySongs = fetchLibrarySongs()
-                Log.d("MusicVM", "本地搜索: 用户曲库歌曲数=${librarySongs.size}")
-                
-                librarySongs.take(3).forEach {
-                    Log.d("MusicVM", "本地歌曲: name=${it.name}, isLocal=${it.isLocal}, source=${it.source}, pic=${it.pic.take(50)}, url=${it.url.take(50)}")
-                }
-                
-                val filtered = librarySongs.filter { song ->
-                    song.name.lowercase().contains(lowerQuery) ||
-                    song.artist.lowercase().contains(lowerQuery) ||
-                    song.album.lowercase().contains(lowerQuery)
-                }.distinctBy { it.id }.map { song ->
-                    if (song.isLocal && song.pic.isNotBlank() && !song.pic.startsWith("file://")) {
-                        song.copy(pic = "file://${song.pic}")
-                    } else {
-                        song
-                    }
-                }
-                
-                Log.d("MusicVM", "本地搜索完成: query=$query, 过滤后结果数=${filtered.size}")
-                filtered
-            } catch (e: Exception) {
-                Log.e("MusicVM", "本地搜索失败: ${e.message}", e)
-                emptyList()
-            }
-            
             // 检查协程是否仍活跃，避免已取消的协程覆盖新结果
             if (!isActive) return@launch
             
+            // 只搜在线音源：本地曲库不再混进搜索结果
             val allResults = mutableListOf<Song>()
             allResults.addAll(neteaseResults)
             allResults.addAll(biliResults)
-            allResults.addAll(localResults)
             
-            Log.d("MusicVM", "搜索结果汇总: 网易云=${neteaseResults.size}, B站=${biliResults.size}, 本地=${localResults.size}, 合计=${allResults.size}")
+            Log.d("MusicVM", "搜索结果汇总: 网易云=${neteaseResults.size}, B站=${biliResults.size}, 合计=${allResults.size}")
             
             val sortedResults = allResults.sortedByDescending { song ->
                 calculateMatchScore(song, lowerQuery)
-            }.take(30)
+            }.take(SEARCH_RESULT_LIMIT)
             
             Log.d("MusicVM", "排序后结果数: ${sortedResults.size}")
             sortedResults.take(5).forEach {
@@ -1401,6 +1582,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         
         // 更新当前歌曲和索引状态
         currentSong.value = song
+        // 切歌立刻把封面交给桌面歌词：自动取色模式下字色跟着这首的封面走
+        com.qian.jianyin.playback.DesktopLyricService.updateSongCover(song.pic)
         currentLrc.clear()
         currentTranslatedLrc.clear()
         currentLineIndex.intValue = 0
@@ -2159,7 +2342,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val newPosition = if (pos < 0) 0L else if (pos > totalDuration.longValue) totalDuration.longValue else pos
         player.seekTo(newPosition)
         currentPosition.longValue = newPosition
-        mediaSessionManager.updatePlaybackState(player.isPlaying, newPosition)
+        // seek 是明确的位置跳变，强制推给会话，别让去重逻辑把它吞掉
+        mediaSessionManager.updatePlaybackState(player.isPlaying, newPosition, force = true)
     }
 
     /** 淡入淡出配置；未启用返回 null。 */
@@ -2525,24 +2709,83 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
 
+    /**
+     * 播放页可见时登记一个高频位置消费者。
+     * 播放页里的进度条、时间文字这类真正需要细精度的地方靠它把快照压到 250ms；
+     * 离开播放页必须配对调用 [detachPositionConsumer]，后台就只剩 1s 的歌词推进。
+     */
+    fun attachPositionConsumer() {
+        foregroundPositionConsumers++
+    }
+
+    fun detachPositionConsumer() {
+        if (foregroundPositionConsumers > 0) foregroundPositionConsumers--
+    }
+
+    /**
+     * 播放进度 ticker。
+     *
+     * 旧实现每 50ms 干四件事：写全局 Compose state、推一次 MediaSession 播放状态、
+     * 全表扫一遍歌词、无条件刷新桌面歌词。于是 MediaSessionService 每秒被 binder 打 19 次，
+     * SystemUI 媒体面板跟着重建，通知被限流砍掉四分之三，厂商呼吸灯钩子每次都跑，
+     * 后台放歌单主线程就能吃掉 10% 单核。
+     *
+     * 现在：位置快照前台 250ms / 后台 1s；歌词行二分查找且只在跨行时动 state；
+     * MediaSession 的位置交给 setState(position, speed) 让系统自己外推，不再逐 tick 推送。
+     * 行内逐字动画由 AppleMusicActiveLine 用 withFrameNanos 自行插值，不依赖快照频率。
+     */
     private fun startProgressUpdater() {
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
-            while (isPlaying.value) {
-                val currentPos = player.currentPosition
-                currentPosition.longValue = currentPos
-                
-                mediaSessionManager.updatePlaybackState(true, currentPos)
-                
-                val idx = currentLrc.indexOfLast { it.startTimeMs <= player.currentPosition }
-                if (idx != -1) {
-                    currentLineIndex.intValue = idx
-                    // 更新桌面歌词
-                    com.qian.jianyin.playback.DesktopLyricService.updateLyric(currentLrc, idx, true)
+            var lastLine = -1
+            var lastSongId = currentSong.value?.id
+            while (isActive && isPlaying.value) {
+                val position = player.currentPosition
+                currentPosition.longValue = position
+
+                // 切歌后必须重新判定歌词行，否则开头那句会因为索引相同被跳过
+                val songId = currentSong.value?.id
+                if (songId != lastSongId) {
+                    lastLine = -1
+                    lastSongId = songId
+                    // 切歌：把新封面交给桌面歌词，自动取色模式下据此过渡歌词字色
+                    com.qian.jianyin.playback.DesktopLyricService.updateSongCover(currentSong.value?.pic)
                 }
-                delay(50)  // 每50ms更新一次，保证逐字歌词流畅
+
+                val line = lyricIndexFor(position)
+                if (line != lastLine) {
+                    lastLine = line
+                    if (line >= 0) {
+                        currentLineIndex.intValue = line
+                        com.qian.jianyin.playback.DesktopLyricService.updateLyric(currentLrc, line, true)
+                    }
+                }
+
+                delay(
+                    if (foregroundPositionConsumers > 0) POSITION_TICK_FOREGROUND_MS
+                    else POSITION_TICK_BACKGROUND_MS
+                )
             }
         }
+    }
+
+    /** 当前时间落在第几行歌词；歌词表按 startTimeMs 升序，二分即可，避免每 tick 全表扫。 */
+    private fun lyricIndexFor(positionMs: Long): Int {
+        val lyrics = currentLrc
+        if (lyrics.isEmpty()) return -1
+        var low = 0
+        var high = lyrics.size - 1
+        var found = -1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (lyrics[mid].startTimeMs <= positionMs) {
+                found = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return found
     }
 
     private fun saveHistory() {

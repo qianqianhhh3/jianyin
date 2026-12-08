@@ -21,6 +21,17 @@ import kotlin.collections.ArrayList
  */
 class LocalMusicManager(private val context: Context) {
 
+    companion object {
+        private const val TAG = "LocalMusicManager"
+
+        /**
+         * 单张内嵌封面的写入上限。
+         * 扫描一整张专辑时每首歌的封面都会在 taglib native 侧 + JVM ByteArray 各存一份，
+         * 遇到 4000px 的扫描图（十几兆）峰值直接翻倍，RSS 回不落。
+         */
+        private const val MAX_COVER_BYTES = 8 * 1024 * 1024
+    }
+
     /**
      * 支持的音乐文件格式
      */
@@ -224,7 +235,10 @@ class LocalMusicManager(private val context: Context) {
 
         try {
             pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val metadata = TagLib.getMetadata(pfd.dup().detachFd(), true)
+            // 第二参数是 readAudioProperties。这里只要标签和封面，不解析音频帧：
+            // taglib 会把整段音频喂进 native 解析器解析一遍，一个几千首的目录扫下来
+            // 全是白烧的内存峰值和 IO。
+            val metadata = TagLib.getMetadata(pfd.dup().detachFd(), false)
             val propertyMap = metadata?.propertyMap
 
             // 读取嵌入封面
@@ -234,9 +248,20 @@ class LocalMusicManager(private val context: Context) {
                     it.pictureType.equals("Front Cover", ignoreCase = true)
                 } ?: pictures.first()
                 val coverFile = coverCacheFile(file)
-                coverFile.writeBytes(frontCover.data)
-                coverPath = coverFile.absolutePath
-                Log.d("LocalMusicManager", "TagLib 读取封面成功: $coverPath")
+                // 已经落过盘且文件完好就不再重写，省一次整张封面落 flash 的开销
+                if (coverFile.exists() && coverFile.length() > 0) {
+                    coverPath = coverFile.absolutePath
+                } else if (frontCover.data.size <= MAX_COVER_BYTES) {
+                    coverFile.writeBytes(frontCover.data)
+                    coverPath = coverFile.absolutePath
+                    Log.d("LocalMusicManager", "TagLib 读取封面成功: $coverPath")
+                } else {
+                    // 超大封面（扫描图/DSD 专辑）直接放弃，别让它进 native 和 java 双份堆
+                    Log.w(
+                        "LocalMusicManager",
+                        "跳过超大内嵌封面: ${file.name}, ${frontCover.data.size} bytes"
+                    )
+                }
             }
 
             // 读取所有文本属性

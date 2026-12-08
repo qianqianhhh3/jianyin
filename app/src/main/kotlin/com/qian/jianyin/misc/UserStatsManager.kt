@@ -58,6 +58,30 @@ class UserStatsManager(private val context: Context) {
         return prefs.getInt("plays_$today", 0)
     }
 
+    /**
+     * 最近 [days] 天每天播放了几首，按时间正序（最后一项是今天）。
+     * 只读本地 plays_yyyy-MM-dd 计数，没有记录的日期给 0，不补写。
+     */
+    fun getRecentPlayCounts(days: Int = 7): List<Int> {
+        val safeDays = days.coerceIn(1, 31)
+        return (safeDays - 1 downTo 0).map { offset ->
+            val day = Calendar.getInstance()
+            day.add(Calendar.DAY_OF_YEAR, -offset)
+            prefs.getInt("plays_${dateFormat.format(day.time)}", 0)
+        }
+    }
+
+    /** [getRecentPlayCounts] 对应的星期标签（一..日），和柱状图 X 轴一一对齐 */
+    fun getRecentDayLabels(days: Int = 7): List<String> {
+        val safeDays = days.coerceIn(1, 31)
+        val names = arrayOf("日", "一", "二", "三", "四", "五", "六")
+        return (safeDays - 1 downTo 0).map { offset ->
+            val day = Calendar.getInstance()
+            day.add(Calendar.DAY_OF_YEAR, -offset)
+            names[day.get(Calendar.DAY_OF_WEEK) - 1]
+        }
+    }
+
     // ========== 连续启动天数 ==========
 
     fun recordAppOpen() {

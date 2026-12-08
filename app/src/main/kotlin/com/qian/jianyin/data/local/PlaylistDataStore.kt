@@ -1,10 +1,11 @@
 package com.qian.jianyin
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -53,6 +54,39 @@ object PlaylistDataStore {
     @Volatile
     var mutationListener: PlaylistMutationListener? = null
 
+    /**
+     * 歌单结构 / 内容的版本号：加歌、删歌、收藏、改名、排序、删歌单、清空、同步落盘……
+     * 任何一次写入都会 +1。界面把它当刷新触发：不用每个操作自己记得去重读一遍歌单，
+     * 也不会漏掉别的页面（播放器红心、搜索页加歌单）改出来的数据。
+     */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    /** 播放次数与「按播放次数排序」的版本号：只影响排序和最近最爱，不动歌单缓存 */
+    var playStatsRevision by mutableIntStateOf(0)
+        private set
+
+    // getAll 是热路径：详情页、加歌单弹窗、收藏判断、统计都会调，而它每次都要解析整份
+    // SharedPreferences JSON + 扫一遍 local 歌单目录 + 逐首 normalize。这里缓存一份，
+    // 任何写入由 invalidate() 作废；调用方拿到的列表只读，不会被就地改。
+    @Volatile
+    private var cachedAll: List<UserSyncedPlaylist>? = null
+
+    @Volatile
+    private var cachedPlayCounts: Map<String, Long>? = null
+
+    /** 歌单有变：作废缓存，并让所有订阅 [revision] 的界面刷新 */
+    fun invalidate() {
+        cachedAll = null
+        revision++
+    }
+
+    /** 播放统计有变：作废计数缓存，并让订阅 [playStatsRevision] 的界面重排 */
+    fun invalidatePlayStats() {
+        cachedPlayCounts = null
+        playStatsRevision++
+    }
+
     /** 是否为「我喜欢的音乐」歌单 */
     fun isFavoritesPlaylist(playlistId: String): Boolean = playlistId == FAVORITES_PLAYLIST_ID
 
@@ -68,16 +102,22 @@ object PlaylistDataStore {
         return File(getPlaylistsDir(context), "${playlistId}.json")
     }
 
+    @Synchronized
     fun save(context: Context, playlist: UserSyncedPlaylist) {
         val list = getAll(context).toMutableList()
+        // 同步时构造的歌单不带排序号，别把用户手动排过的顺序冲成 0（全部 0 时列表会回到服务端顺序）
+        val existingOrder = list.firstOrNull { it.id == playlist.id }?.sortOrder ?: 0
+        val toSave = if (playlist.sortOrder == 0) playlist.copy(sortOrder = existingOrder) else playlist
         list.removeAll { it.id == playlist.id }
-        list.add(0, playlist)
+        list.add(0, toSave)
         saveToPrefs(context, list)
-        if (playlist.isLocalPlaylist) {
-            savePlaylistToFile(context, playlist)
+        if (toSave.isLocalPlaylist) {
+            savePlaylistToFile(context, toSave)
         }
+        invalidate()
     }
 
+    @Synchronized
     fun update(context: Context, updatedPlaylist: UserSyncedPlaylist) {
         val list = getAll(context).toMutableList()
         val index = list.indexOfFirst { it.id == updatedPlaylist.id }
@@ -87,9 +127,11 @@ object PlaylistDataStore {
             if (updatedPlaylist.isLocalPlaylist) {
                 savePlaylistToFile(context, updatedPlaylist)
             }
+            invalidate()
         }
     }
 
+    @Synchronized
     fun delete(context: Context, playlistId: String) {
         val list = getAll(context).toMutableList()
         list.removeAll { it.id == playlistId }
@@ -100,6 +142,7 @@ object PlaylistDataStore {
                 file.delete()
             }
         }
+        invalidate()
     }
 
     fun createPlaylist(context: Context, name: String): UserSyncedPlaylist {
@@ -115,6 +158,13 @@ object PlaylistDataStore {
     }
 
     fun getAll(context: Context): List<UserSyncedPlaylist> {
+        cachedAll?.let { return it }
+        val loaded = readAll(context)
+        cachedAll = loaded
+        return loaded
+    }
+
+    private fun readAll(context: Context): List<UserSyncedPlaylist> {
         val prefsPlaylists = getPlaylistsFromPrefs(context)
         val localPlaylists = getLocalPlaylists(context)
         return (prefsPlaylists + localPlaylists).map { it.copy(songs = it.songs.map { s -> Song.normalize(s) }) }
@@ -238,6 +288,27 @@ object PlaylistDataStore {
         (a.id.isNotBlank() && a.id == b.id) ||
         (a.url.isNotBlank() && a.url == b.url)
 
+    /**
+     * 用云端「我喜欢的」整份重建本地收藏（手动同步用）。
+     *
+     * [mergeIntoSyncFavorites] 是往最前面插新歌，已有歌原地不动，所以同步几次之后顺序
+     * 跟云端对不上；手动同步要的是「和云端一模一样」，那就按云端顺序直接重排。
+     * 没有云端对端的歌（B 站视频、本地文件）按原顺序接在后面，不会被抹掉。
+     */
+    fun replaceFavorites(context: Context, cloudSongs: List<Song>): UserSyncedPlaylist {
+        val favorites = getFavoritesPlaylist(context)
+        val localOnly = favorites.songs.filter { song ->
+            song.source != SongSource.NETEASE || (song.id.toLongOrNull() ?: 0L) <= 0L
+        }
+        val rebuilt = cloudSongs + localOnly
+        val updated = favorites.copy(
+            songs = rebuilt,
+            coverPic = rebuilt.firstOrNull()?.pic ?: favorites.coverPic
+        )
+        update(context, updated)
+        return updated
+    }
+
     fun addToFavorites(context: Context, song: Song): Boolean {
         return addSongToPlaylist(context, FAVORITES_PLAYLIST_ID, song)
     }
@@ -265,6 +336,7 @@ object PlaylistDataStore {
         }
     }
 
+    @Synchronized
     fun removeSongFromPlaylist(context: Context, playlistId: String, song: Song): Boolean {
         val playlist = getPlaylistById(context, playlistId) ?: return false
         val currentSongs = playlist.songs.toMutableList()
@@ -285,6 +357,7 @@ object PlaylistDataStore {
         return removed
     }
 
+    @Synchronized
     fun addSongToPlaylist(context: Context, playlistId: String, song: Song): Boolean {
         val playlist = getPlaylistById(context, playlistId) ?: return false
         val currentSongs = playlist.songs.toMutableList()
@@ -328,8 +401,10 @@ object PlaylistDataStore {
             .apply()
         val dir = getPlaylistsDir(context)
         dir.listFiles()?.forEach { it.delete() }
+        invalidate()
     }
 
+    @Synchronized
     fun savePlaylistsOrder(context: Context, playlists: List<UserSyncedPlaylist>) {
         val allPlaylists = getAll(context).toMutableList()
         val updatedLists = allPlaylists.map { existing ->
@@ -352,6 +427,7 @@ object PlaylistDataStore {
             .edit()
             .putString(KEY, gson.toJson(nonLocalPlaylists))
             .apply()
+        invalidate()
     }
 
     // ========== 歌单播放次数 ==========
@@ -361,14 +437,17 @@ object PlaylistDataStore {
      * @return 歌单ID到播放次数的映射
      */
     fun getPlayCounts(context: Context): Map<String, Long> {
+        cachedPlayCounts?.let { return it }
         val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_PLAYLIST_PLAY_COUNTS, null) ?: return emptyMap()
-        return try {
+        val parsed = try {
             val type = object : TypeToken<Map<String, Long>>() {}.type
-            gson.fromJson(json, type) ?: emptyMap()
+            gson.fromJson<Map<String, Long>>(json, type) ?: emptyMap()
         } catch (e: Exception) {
             emptyMap()
         }
+        cachedPlayCounts = parsed
+        return parsed
     }
 
     /**
@@ -388,6 +467,9 @@ object PlaylistDataStore {
             .edit()
             .putString(KEY_PLAYLIST_PLAY_COUNTS, gson.toJson(counts))
             .apply()
+        // 歌单结构没变，只是排序依据变了：不动 cachedAll，只让按次数排序的地方重排
+        cachedPlayCounts = counts
+        invalidatePlayStats()
     }
 
     // ========== 歌单排序模式 ==========
@@ -408,5 +490,6 @@ object PlaylistDataStore {
             .edit()
             .putBoolean(KEY_PLAYLIST_SORT_BY_PLAYS, value)
             .apply()
+        invalidatePlayStats()
     }
 }

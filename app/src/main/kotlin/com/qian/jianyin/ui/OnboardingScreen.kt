@@ -1,54 +1,87 @@
 package com.qian.jianyin
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.qian.jianyin.ui.ThemeColorUtil
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.clickable
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.ui.ThemeColorUtil
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import android.content.pm.PackageManager
-import androidx.compose.ui.platform.LocalContext
-import kotlin.math.abs
-import kotlin.math.sin
-import kotlin.math.max
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nl.dionsegijn.konfetti.compose.KonfettiView
 import nl.dionsegijn.konfetti.core.Angle
 import nl.dionsegijn.konfetti.core.Party
@@ -56,1197 +89,1020 @@ import nl.dionsegijn.konfetti.core.Position
 import nl.dionsegijn.konfetti.core.Spread
 import nl.dionsegijn.konfetti.core.emitter.Emitter
 import nl.dionsegijn.konfetti.core.models.Shape
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiPageControl
+import ui.feice.mochi.basic.MochiPageControlDefaults
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.animateMochiColorScheme
 import java.util.concurrent.TimeUnit
-import androidx.compose.ui.graphics.toArgb
 
 /**
  * 引导页管理器
- * 
- * 管理应用的首次启动状态，使用 SharedPreferences 存储标记。
- * 
- * @property context 应用上下文
+ *
+ * 记住两件事：引导是否走完、隐私条款确认到哪一版。
+ * 版本号提升后 [needsPolicyConsent] 会重新变成 true，老用户下次启动只会被要求确认条款，
+ * 不会被重新问一遍音质/主题这些已经选过的东西。
  */
 class OnboardingManager(private val context: Context) {
-    /**
-     * SharedPreferences 实例
-     */
     private val sharedPreferences: SharedPreferences by lazy {
         context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
     }
-    
-    /**
-     * 检查是否首次启动
-     * 
-     * @return 是否首次启动
-     */
-    fun isFirstLaunch(): Boolean {
-        return sharedPreferences.getBoolean("first_launch", true)
-    }
-    
-    /**
-     * 标记引导页为已完成
-     * 
-     * 将首次启动标记设置为 false，下次启动不再显示引导页。
-     */
+
+    /** 是否首次启动（从没走完引导） */
+    fun isFirstLaunch(): Boolean = sharedPreferences.getBoolean(KEY_FIRST_LAUNCH, true)
+
+    /** 引导已走完 */
     fun markAsCompleted() {
-        sharedPreferences.edit().putBoolean("first_launch", false).apply()
+        sharedPreferences.edit()
+            .putBoolean(KEY_FIRST_LAUNCH, false)
+            .putLong(KEY_COMPLETED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** 条款是否确认到当前版本 */
+    fun needsPolicyConsent(): Boolean =
+        sharedPreferences.getInt(KEY_POLICY_VERSION, 0) < POLICY_VERSION
+
+    /** 记下条款确认（版本 + 时间戳，时间戳留作争议时的凭据） */
+    fun acceptPolicy() {
+        sharedPreferences.edit()
+            .putInt(KEY_POLICY_VERSION, POLICY_VERSION)
+            .putLong(KEY_POLICY_ACCEPTED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** 条款确认时间，没确认过返回 0 */
+    fun policyAcceptedAt(): Long = sharedPreferences.getLong(KEY_POLICY_ACCEPTED_AT, 0L)
+
+    /** 清空引导状态：调试或「重新看一遍引导」用 */
+    fun reset() {
+        sharedPreferences.edit().clear().apply()
+    }
+
+    companion object {
+        private const val KEY_FIRST_LAUNCH = "first_launch"
+        private const val KEY_COMPLETED_AT = "completed_at"
+        private const val KEY_POLICY_VERSION = "policy_version"
+        private const val KEY_POLICY_ACCEPTED_AT = "policy_accepted_at"
+
+        /** 只要求确认条款时从这里开始（老用户、条款升版） */
+        const val PAGE_PRIVACY = 6
     }
 }
 
-/**
- * 引导页屏幕
- * 
- * 显示应用的引导页面，包括欢迎、权限设置、下载设置、备份说明和完成页面。
- * 
- * @param onComplete 引导完成后的回调函数
- */
-@Composable
-fun OnboardingScreen(onComplete: () -> Unit) {
-    val context = LocalContext.current
-    val onboardingManager = OnboardingManager(context)
+// ── 页面序号 ──
 
-    var currentPage by remember { mutableStateOf(0) }
-    var isExiting by remember { mutableStateOf(false) }
-    val totalPages = 7
-    
-    val scale by animateFloatAsState(
-        targetValue = if (isExiting) 0.8f else 1f,
-        animationSpec = tween(300, easing = EaseOutQuad)
-    )
-    
-    val alpha by animateFloatAsState(
-        targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(300, easing = EaseOutQuad)
-    )
-    
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        // 页面内容
-        AnimatedContent(
-            targetState = currentPage,
-            transitionSpec = {
-                if (targetState > initialState) {
-                    slideInHorizontally { width -> width } + fadeIn() togetherWith
-                    slideOutHorizontally { width -> -width } + fadeOut()
-                } else {
-                    slideInHorizontally { width -> -width } + fadeIn() togetherWith
-                    slideOutHorizontally { width -> width } + fadeOut()
-                }
-            },
-            label = "pageTransition"
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scale(scale)
-                    .alpha(alpha)
-            ) {
-                when (it) {
-                    0 -> WelcomePage()
-                    1 -> PermissionsPage()
-                    2 -> DownloadPage()
-                    3 -> BackupPage()
-                    4 -> LoginPage()
-                    5 -> StylesPage()
-                    6 -> CompletePage()
-                }
-            }
-        }
-        
-        // 页面指示器（发光胶囊进度条 + 页数）
-        OnboardingProgressIndicator(
-            progress = (currentPage + 1).toFloat() / totalPages,
-            page = currentPage + 1,
-            total = totalPages,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 96.dp)
-        )
-        
-        // 导航按钮
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            if (currentPage > 0) {
-                FilledTonalButton(
-                    onClick = { currentPage-- },
-                    modifier = Modifier
-                        .height(48.dp)
-                        .width(120.dp)
-                ) {
-                    Text(text = "上一步")
-                }
-            } else {
-                Spacer(modifier = Modifier.width(120.dp))
-            }
-            
-            Button(
-                onClick = {
-                    if (currentPage < totalPages - 1) {
-                        currentPage++
-                    } else {
-                        // 开始退出动画
-                        isExiting = true
-                        // 延迟执行完成回调
-                        CoroutineScope(Dispatchers.Main).launch {
-                            delay(300)
-                            onboardingManager.markAsCompleted()
-                            onComplete()
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .height(48.dp)
-                    .width(120.dp)
-            ) {
-                Text(text = if (currentPage < totalPages - 1) "下一步" else "开始")
-            }
-        }
-    }
-}
+private const val PAGE_WELCOME = 0
+private const val PAGE_LOGIN = 1
+private const val PAGE_AUDIO = 2
+private const val PAGE_LOOK = 3
+private const val PAGE_HABITS = 4
+private const val PAGE_PERMISSIONS = 5
+private const val PAGE_PRIVACY = 6
+private const val PAGE_DONE = 7
+private const val PAGE_COUNT = 8
+
+/** 顶部那行「第 n 步 · 标题」，页面标题和它共用一份，别两处各写一边 */
+private val stepCaptions = listOf(
+    "开始",
+    "账号",
+    "听感",
+    "外观",
+    "习惯",
+    "权限",
+    "条款",
+    "完成"
+)
 
 /**
- * 发光胶囊进度条 + 页数指示：轨道背景 + 主色渐变填充 + 骑在进度端点上的发光滑块圆点，右侧显示当前页/总页数。
+ * 引导页（mochi 版）
+ *
+ * 八步：欢迎 → 登录网易云 → 听感（音质 / 进度条）→ 外观（深色模式 / 主题色）→
+ * 使用习惯 → 权限与下载目录 → 隐私条款 → 完成。
+ *
+ * 设计上的三个取舍：
+ * 1. 登录放在第二页，是整条流程里唯一一张「大卡 + 主按钮」，后面每一页顶部还会补一条
+ *    未登录提示，随时能一键跳回去登录 —— 引导阶段是拉登录意愿成本最低的时刻。
+ * 2. 个性化全部直接读写各 Store：点一下界面立刻变，完成时不需要再批量回写，
+ *    也不存在「选了但没生效」的错觉。
+ * 3. 条款单独一页、必须显式同意才能继续；不同意可以退出应用，不用走完剩下的步骤。
+ *
+ * @param onComplete 引导完成（条款已确认、状态已落盘）后的回调
+ * @param startPage 起始页；老用户条款升版时传 [OnboardingManager.PAGE_PRIVACY]，只让他确认条款
+ * @param onNeteaseLogin 触发网易云网页登录（由 Activity 提供，登录态靠 ON_RESUME 重读）
  */
 @Composable
-private fun OnboardingProgressIndicator(
-    progress: Float,
-    page: Int,
-    total: Int,
-    modifier: Modifier = Modifier
+fun OnboardingScreen(
+    onComplete: () -> Unit,
+    startPage: Int = 0,
+    onNeteaseLogin: () -> Unit = {}
 ) {
-    val cs = MaterialTheme.colorScheme
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(600, easing = EaseOutQuad),
-        label = "glowProgress"
-    )
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .height(10.dp)
-        ) {
-            // 轨道背景
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(cs.surfaceVariant)
+    val context = LocalContext.current
+    val onboardingManager = remember { OnboardingManager(context) }
+
+    // 外面是 JianYinTheme（Material 配色），这里换成同一套颜色的 mochi 配色：
+    // 引导页里所有控件、图标、文字都从 MochiTheme 取色，主题色一改整页跟着变
+    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+        ProvideMochiOverscroll {
+            OnboardingContent(
+                context = context,
+                manager = onboardingManager,
+                startPage = startPage,
+                onNeteaseLogin = onNeteaseLogin,
+                onComplete = onComplete
             )
-            // 已填充（主色）
-            Box(
-                Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(cs.primary)
-            )
-            // 发光滑块（骑在进度端点）
-            Box(
-                Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .height(10.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Box(Modifier.size(26.dp).background(cs.primary.copy(alpha = 0.3f), CircleShape))
-                Box(Modifier.size(14.dp).background(cs.primary, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun OnboardingContent(
+    context: Context,
+    manager: OnboardingManager,
+    startPage: Int,
+    onNeteaseLogin: () -> Unit,
+    onComplete: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 引导页整屏浅底色：状态栏图标跟着主题明暗走，系统是深色、app 里选了浅色时别留一排看不见的白图标
+    val view = LocalView.current
+    DisposableEffect(view, scheme.isDark) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val previous = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = !scheme.isDark
+        onDispose {
+            if (previous != null) controller.isAppearanceLightStatusBars = previous
+        }
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = startPage.coerceIn(0, PAGE_COUNT - 1)
+    ) { PAGE_COUNT }
+    val currentPage = pagerState.currentPage
+
+    // ── 个性化草稿：改一下就写盘，完成时不用再回写 ──
+    var playQuality by remember { mutableStateOf(DownloadSettingsStore.getPlayQuality(context)) }
+    var downloadQuality by remember { mutableStateOf(DownloadSettingsStore.getDownloadQuality(context)) }
+    var darkMode by remember { mutableIntStateOf(DownloadSettingsStore.getDarkMode(context)) }
+    var themeSource by remember { mutableIntStateOf(DownloadSettingsStore.getThemeSource(context)) }
+    var seedColor by remember { mutableLongStateOf(DownloadSettingsStore.getSeedColor(context)) }
+    var progressStyle by remember { mutableStateOf(readProgressStyle(context)) }
+
+    var autoPlayOnStart by remember { mutableStateOf(DownloadSettingsStore.isAutoPlayOnStartEnabled(context)) }
+    var keepPlaylist by remember { mutableStateOf(DownloadSettingsStore.isKeepPlaylistOnExitEnabled(context)) }
+    var autoCache by remember { mutableStateOf(DownloadSettingsStore.isAutoCacheEnabled(context)) }
+    var fadeEnabled by remember { mutableStateOf(DownloadSettingsStore.isFadeEnabled(context)) }
+
+    var consentAccepted by remember { mutableStateOf(false) }
+    var openDocument by remember { mutableStateOf<PolicyDocument?>(null) }
+    var showPathDialog by remember { mutableStateOf(false) }
+
+    // 登录、权限都在别的 Activity / 系统页面里改，回到引导页时重读一遍
+    var neteaseLoggedIn by remember { mutableStateOf(NeteaseApiService.isLoggedIn) }
+    var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var allFilesGranted by remember { mutableStateOf(hasManageStorageAccess()) }
+    var batteryUnrestricted by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                neteaseLoggedIn = NeteaseApiService.isLoggedIn
+                notificationsGranted = hasNotificationPermission(context)
+                allFilesGranted = hasManageStorageAccess()
+                batteryUnrestricted = isIgnoringBatteryOptimizations(context)
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = "$page / $total",
-            color = cs.primary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-}
 
-/**
- * 欢迎页面
- * 
- * 显示应用的欢迎信息，包括应用图标、欢迎文本和使用说明。
- */
-@Composable
-fun WelcomePage() {
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // 应用图标
-        Image(
-            painter = painterResource(id = R.drawable.icon),
-            contentDescription = "简音",
-            modifier = Modifier
-                .size(120.dp)
-                .clip(RoundedCornerShape(28.dp))
-        )
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        // 标题：欢迎
-        Text(
-            text = "欢迎",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        )
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        // 打字效果：欢迎使用简音
-        TypingText(text = "欢迎使用简音")
-        
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        // 欢迎信息
-        Text(
-            text = "这是一个简单的音乐软件，使用网易云作为在线歌曲来源，目的是让音乐回归本质",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 感谢信息
-        Text(
-            text = "软件不提供任免费歌曲服务，只提供播放功能",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        // 引导信息
-        Text(
-            text = "接下来我们需要进行一些设置和认识，方便您使用此app",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-    }
-}
-
-/**
- * 主视觉占位插画：主题色渐变块 + 居中图标 + 装饰圆点。
- * 随主题（含动态配色）自动变色，后续有真实插画素材时可整体替换本组件。
- */
-@Composable
-private fun OnboardingHero(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    height: Dp = 128.dp
-) {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .height(height)
-            .background(
-                Brush.linearGradient(
-                    listOf(cs.primaryContainer, cs.tertiaryContainer.copy(alpha = 0.5f))
-                ),
-                RoundedCornerShape(32.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        // 左上装饰圆
-        Box(
-            modifier = Modifier
-                .size(100.dp)
-                .align(Alignment.TopStart)
-                .offset(x = (-24).dp, y = (-24).dp)
-                .background(cs.primary.copy(alpha = 0.16f), RoundedCornerShape(50.dp))
-        )
-        // 右下装饰圆
-        Box(
-            modifier = Modifier
-                .size(150.dp)
-                .align(Alignment.BottomEnd)
-                .offset(x = 40.dp, y = 36.dp)
-                .background(cs.secondaryContainer.copy(alpha = 0.4f), RoundedCornerShape(75.dp))
-        )
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(60.dp),
-            tint = cs.onPrimaryContainer.copy(alpha = 0.92f)
-        )
-    }
-}
-
-/**
- * 权限设置页面
- * 
- * 显示应用所需的权限列表，并提供权限设置的入口。
- */
-@Composable
-fun PermissionsPage() {
-    val context = LocalContext.current
-    
-    // 存储权限请求
-    val storagePermissionLauncher = rememberLauncherForActivityResult(
+    val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            Toast.makeText(context, "存储权限已授予", Toast.LENGTH_SHORT).show()
+    ) { granted ->
+        notificationsGranted = granted
+        Toast.makeText(
+            context,
+            if (granted) "通知权限已开启" else "没开通知，播放控制不会显示在通知栏",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun requestNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            Toast.makeText(context, "存储权限被拒绝", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "当前系统无需单独申请通知权限", Toast.LENGTH_SHORT).show()
         }
     }
-    
-    // 通知权限请求
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            Toast.makeText(context, "通知权限已授予", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "通知权限被拒绝", Toast.LENGTH_SHORT).show()
-        }
-    }
-    
-    fun requestStoragePermission() {
+
+    fun requestAllFiles() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+ 请求管理所有文件权限
             val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
             intent.data = Uri.fromParts("package", context.packageName, null)
             context.startActivity(intent)
-            Toast.makeText(context, "请授予简音管理所有文件的权限", Toast.LENGTH_SHORT).show()
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            // Android 6.0+ 请求运行时权限
-            storagePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-    }
-    
-    fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Android 13+ 请求通知权限
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            // Android 6.0+ 请求运行时权限
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-    
-    fun requestBackgroundPermission() {
-        // 后台权限需要跳转到设置页面
-        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        context.startActivity(intent)
-    }
-    
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "权限设置",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.fromParts("package", context.packageName, null))
             )
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        OnboardingHero(icon = Icons.Filled.Notifications, height = 130.dp)
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 权限设置说明
-        Text(
-            text = "我们接下来进行权限设置，这可以帮助您更好的使用app",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 权限列表
-        PermissionItem(
-            icon = Icons.Filled.MusicNote,
-            title = "存储权限",
-            description = "用于扫描和管理本地音乐文件",
-            onClick = ::requestStoragePermission
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        PermissionItem(
-            icon = Icons.Filled.Notifications,
-            title = "通知权限",
-            description = "用于显示播放控制通知",
-            onClick = ::requestNotificationPermission
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        PermissionItem(
-            icon = Icons.Filled.BatteryChargingFull,
-            title = "后台权限",
-            description = "请在系统设置中允许简音在后台运行，以确保音乐持续播放",
-            onClick = ::requestBackgroundPermission
-        )
+        }
     }
-}
 
-/**
- * 下载设置页面
- * 
- * 显示应用的默认下载目录和自定义设置说明。
- */
-@Composable
-fun DownloadPage() {
-    Column(
-        modifier = Modifier
+    fun requestBatteryWhitelist() {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        intent.data = Uri.parse("package:${context.packageName}")
+        runCatching { context.startActivity(intent) }
+            .onFailure {
+                Toast.makeText(context, "系统不允许直接申请，请手动设置", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    fun finishOnboarding() {
+        // 条款确认和「引导完成」一起落盘：能走到最后一步，说明已经在条款页点过同意
+        manager.acceptPolicy()
+        manager.markAsCompleted()
+        onComplete()
+    }
+
+    // 返回键先回上一页，回到第一页才退出
+    BackHandler(enabled = currentPage > PAGE_WELCOME) {
+        scope.launch { pagerState.animateScrollToPage(currentPage - 1) }
+    }
+
+    val canContinue = currentPage != PAGE_PRIVACY || consentAccepted
+
+    Box(
+        Modifier
             .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(MochiDefaults.groupedBackground())
     ) {
-        Text(
-            text = "下载设置",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        OnboardingHero(icon = Icons.Filled.Download, height = 150.dp)
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 下载目录说明
-        Text(
-            text = "您默认下载的歌曲文件在根目录的download文件夹下的jianyin文件夹内",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 自定义设置说明
-        Text(
-            text = "如果您想，您可以在设置中找到下载目录设置进行设置，请确保目录存在",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer
-            )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Info,
-                        contentDescription = "提示",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
+            // 顶栏只报位置，不给跳过：引导需要逐页走完，选项都在这里定下来
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "第 ${currentPage + 1} / $PAGE_COUNT 步 · ${stepCaptions[currentPage]}",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+
+            // 未登录提示：第 3–6 步常驻，点一下回登录页
+            AnimatedVisibility(
+                visible = currentPage in (PAGE_LOGIN + 1)..PAGE_PERMISSIONS && !neteaseLoggedIn,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)) {
+                    LoginNudge(
+                        onGoLogin = {
+                            scope.launch { pagerState.animateScrollToPage(PAGE_LOGIN) }
+                        }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "默认路径",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f),
+                beyondViewportPageCount = 1,
+                // 只走「继续 / 上一步」：手势翻页会让人半路滑过去，漏掉要确认的那几步
+                userScrollEnabled = false
+            ) { page ->
+                when (page) {
+                    PAGE_WELCOME -> WelcomeStep()
+
+                    PAGE_LOGIN -> LoginStep(
+                        loggedIn = neteaseLoggedIn,
+                        onLogin = onNeteaseLogin
+                    )
+
+                    PAGE_AUDIO -> AudioStep(
+                        playQuality = playQuality,
+                        downloadQuality = downloadQuality,
+                        progressStyle = progressStyle,
+                        loggedIn = neteaseLoggedIn,
+                        onPlayQuality = { quality ->
+                            playQuality = quality
+                            DownloadSettingsStore.setPlayQuality(context, quality)
+                        },
+                        onDownloadQuality = { quality ->
+                            downloadQuality = quality
+                            DownloadSettingsStore.setDownloadQuality(context, quality)
+                        },
+                        onProgressStyle = { style ->
+                            progressStyle = style
+                            writeProgressStyle(context, style)
+                        }
+                    )
+
+                    PAGE_LOOK -> LookStep(
+                        darkMode = darkMode,
+                        themeSource = themeSource,
+                        seedColor = seedColor,
+                        onDarkMode = { mode ->
+                            darkMode = mode
+                            DownloadSettingsStore.setDarkMode(context, mode)
+                        },
+                        onBuiltInColor = {
+                            // 回到应用自带配色：种子色留着不删，切回来选中的还是上一次挑的那支
+                            DownloadSettingsStore.setThemeSource(context, 0)
+                            themeSource = 0
+                        },
+                        onPresetColor = { argb ->
+                            seedColor = argb
+                            DownloadSettingsStore.setSeedColor(context, argb)
+                            DownloadSettingsStore.setThemeSource(context, 3)
+                            themeSource = 3
+                        },
+                        onWallpaperColor = {
+                            // 解码壁纸 + Palette 取色放到 IO 上，别让界面顿一下
+                            scope.launch {
+                                val color = withContext(Dispatchers.IO) {
+                                    ThemeColorUtil.extractFromWallpaper(context)
+                                }
+                                if (color != null) {
+                                    seedColor = color
+                                    DownloadSettingsStore.setSeedColor(context, color)
+                                    DownloadSettingsStore.setThemeSource(context, 1)
+                                    themeSource = 1
+                                    Toast.makeText(context, "已按壁纸配色", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "无法读取系统壁纸，可换一张壁纸或直接选预设颜色", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        onCoverColor = {
+                            DownloadSettingsStore.setThemeSource(context, 2)
+                            themeSource = 2
+                            Toast.makeText(context, "之后跟随专辑封面变色", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+
+                    PAGE_HABITS -> HabitsStep(
+                        autoPlayOnStart = autoPlayOnStart,
+                        keepPlaylist = keepPlaylist,
+                        autoCache = autoCache,
+                        fadeEnabled = fadeEnabled,
+                        onAutoPlayChange = {
+                            autoPlayOnStart = it
+                            DownloadSettingsStore.setAutoPlayOnStartEnabled(context, it)
+                        },
+                        onKeepPlaylistChange = {
+                            keepPlaylist = it
+                            DownloadSettingsStore.setKeepPlaylistOnExitEnabled(context, it)
+                        },
+                        onAutoCacheChange = {
+                            autoCache = it
+                            DownloadSettingsStore.setAutoCacheEnabled(context, it)
+                        },
+                        onFadeChange = {
+                            fadeEnabled = it
+                            DownloadSettingsStore.setFadeEnabled(context, it)
+                        }
+                    )
+
+                    PAGE_PERMISSIONS -> PermissionsStep(
+                        notificationsGranted = notificationsGranted,
+                        allFilesGranted = allFilesGranted,
+                        batteryUnrestricted = batteryUnrestricted,
+                        onRequestNotification = ::requestNotification,
+                        onRequestAllFiles = ::requestAllFiles,
+                        onRequestBattery = ::requestBatteryWhitelist,
+                        onOpenDownloadPath = { showPathDialog = true }
+                    )
+
+                    PAGE_PRIVACY -> PrivacyStep(
+                        consentAccepted = consentAccepted,
+                        onConsentChange = { consentAccepted = it },
+                        onOpenDocument = { openDocument = it },
+                        onDecline = {
+                            (context as? android.app.Activity)?.finishAffinity()
+                        }
+                    )
+
+                    else -> DoneStep(
+                        summary = OnboardingSummary(
+                            loggedIn = neteaseLoggedIn,
+                            playQualityLabel = qualityLabel(playQuality),
+                            lookLabel = lookLabel(darkMode, themeSource),
+                            habitCount = listOf(
+                                autoPlayOnStart, keepPlaylist, autoCache, fadeEnabled
+                            ).count { it }
                         )
                     )
                 }
-                Text(
-                    text = "/storage/emulated/0/Download/jianyin",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier.padding(start = 28.dp)
-                )
             }
-        }
-    }
-}
 
-/**
- * 备份页面
- * 
- * 显示应用的数据备份功能说明和备份内容列表。
- */
-@Composable
-fun BackupPage() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "备份",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        OnboardingHero(icon = Icons.Filled.Backup, height = 150.dp)
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 备份说明
-        Text(
-            text = "如果您不想丢失您的数据，您可以对数据进行备份，此项可以设置中找到",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Backup,
-                        contentDescription = "备份",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "备份内容",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
+            OnboardFooter(
+                pagerState = pagerState,
+                page = currentPage,
+                enabled = canContinue,
+                primaryLabel = when (currentPage) {
+                    PAGE_DONE -> "开始使用"
+                    PAGE_LOGIN -> if (neteaseLoggedIn) "继续" else "暂不登录，继续"
+                    else -> "继续"
+                },
+                primaryStyle = if (currentPage == PAGE_LOGIN && !neteaseLoggedIn) {
+                    MochiButtonStyle.Tonal
+                } else {
+                    MochiButtonStyle.Filled
+                },
+                onBack = { scope.launch { pagerState.animateScrollToPage(currentPage - 1) } },
+                onPrimary = {
+                    if (currentPage == PAGE_DONE) {
+                        finishOnboarding()
+                    } else {
+                        scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
+                    }
                 }
-                Text(
-                    text = "• 播放历史\n• 收藏歌曲\n• 播放列表\n• 下载设置",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.padding(start = 28.dp)
-                )
-            }
+            )
         }
-    }
-}
 
-/**
- * 登录账号页面
- * 
- * 显示账号登录相关信息，引导用户在设置中登录账号。
- */
-@Composable
-fun LoginPage() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "登录账号",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        )
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        OnboardingHero(icon = Icons.Filled.AccountCircle, height = 150.dp)
-        
-        Spacer(modifier = Modifier.height(24.dp))
-        
-        // 登录说明
-        Text(
-            text = "你可以在设置里登录账号，以获取个性化功能以及平台的部分资源",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            )
+        // 条款整页盖上来：长文要能滚着读，关掉还回到刚才那一步
+        AnimatedVisibility(
+            visible = openDocument != null,
+            enter = fadeIn(),
+            exit = fadeOut()
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountCircle,
-                        contentDescription = "登录",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "登录优势",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                }
-                Text(
-                    text = "• 同步个人收藏和播放列表\n• 获取平台会员专属资源\n• 个性化推荐内容",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.padding(start = 28.dp)
-                )
+            openDocument?.let { document ->
+                PolicyDocumentScreen(document = document, onClose = { openDocument = null })
             }
         }
+    }
+
+    if (showPathDialog) {
+        MochiDownloadPathDialog(visible = true, onDismiss = { showPathDialog = false })
+    }
+}
+
+// ────────────────────────────── 页面 ──────────────────────────────
+
+/** 欢迎页：品牌、一句话定位、三件事说清楚这个 app 是什么 */
+@Composable
+private fun WelcomeStep() {
+    val scheme = MochiTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+    ) {
+        Spacer(Modifier.height(20.dp))
+
+        // 首屏只留应用图标：不加渐变底板和装饰，图标本身就是这一屏的视觉重心
+        Box(
+            Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.icon),
+                contentDescription = "简音",
+                modifier = Modifier
+                    .size(116.dp)
+                    .clip(MochiRoundedRectangle(32.dp))
+            )
+        }
+
+        Spacer(Modifier.height(26.dp))
+        Text(
+            text = "简音",
+            style = MochiTheme.textStyles.largeTitle.copy(fontWeight = FontWeight.ExtraBold),
+            color = scheme.onBackground
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "一个简洁的音乐播放器，在线曲库由网易云音乐提供。",
+            style = MochiTheme.textStyles.body,
+            color = scheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(24.dp))
+
+        FeatureRow(
+            icon = "albums",
+            title = "网易云曲库",
+            subtitle = "搜索、歌单与播放地址均取自网易云音乐"
+        )
+        FeatureRow(
+            icon = "sync",
+            title = "账号同步",
+            subtitle = "登录后可同步歌单与收藏，并读取账号对应的音质"
+        )
+        FeatureRow(
+            icon = "shield-checkmark",
+            title = "数据保存在本机",
+            subtitle = "应用没有开发者服务器，歌单与播放记录不上传"
+        )
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "引导共 8 步，依次为：登录、音质、外观、使用习惯、权限、隐私条款。全部设置都可以在设置页修改。",
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(28.dp))
     }
 }
 
 /**
- * 样式设置页面
- * 
- * 让用户在引导阶段选择喜欢的主题色和播放器进度条样式，主题色与设置页保持一致（HSV 取色）。
+ * 登录页：整条引导里唯一的主按钮就在这。
+ *
+ * 说明里刻意把「密码不经过简音」写出来 —— 登录页最容易被当成钓鱼的地方，
+ * 说清楚是官方网页登录，比任何催促都更能让人愿意登。
  */
 @Composable
-fun StylesPage() {
-    val context = LocalContext.current
-    val colorScheme = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-
-    var showColorDialog by remember { mutableStateOf(false) }
-
-    // 播放器进度条样式
-    var progressStyle by remember { mutableStateOf(readPlayerProgressStyle(context)) }
-
-    // 当前主题色（实时跟随存储）
-    val seedColorState by DownloadSettingsStore.seedColorFlow.collectAsState()
-    val themeSourceState by DownloadSettingsStore.themeSourceFlow.collectAsState()
-
-    val appliedColor = if (seedColorState != 0L) {
-        ThemeColorUtil.seedLongToColor(seedColorState)
-    } else {
-        colorScheme.primary
-    }
-    val modeLabel = when (themeSourceState) {
-        2 -> "跟随专辑封面"
-        1 -> "壁纸取色"
-        3 -> "自定义"
-        else -> "内置配色"
-    }
-
-    fun applyStyle(bgCtx: android.content.Context, style: ProgressBarStyle) {
-        bgCtx.getSharedPreferences("music_player_prefs", android.content.Context.MODE_PRIVATE)
-            .edit().putString("progress_bar_style", style.name).apply()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun LoginStep(
+    loggedIn: Boolean,
+    onLogin: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = "person-circle",
+        title = "登录网易云",
+        subtitle = "登录后可同步歌单与收藏，并使用账号对应的曲库与音质。"
     ) {
-        Text(
-            text = "样式设置",
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onBackground
-            )
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "选择你喜欢的主题色和播放器进度条样式，之后可以在设置中再次修改",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = colorScheme.onBackground
-            ),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ── 主题色（点击弹出 HSV 取色弹窗）──
-        Text(
-            text = "主题色",
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onBackground
-            ),
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-
+        // 平台卡
         Row(
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colorScheme.surfaceVariant)
-                .clickable { showColorDialog = true }
+                .clip(MochiRoundedRectangle(24.dp))
+                .background(scheme.surfaceContainerHigh)
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier
-                    .size(48.dp)
-                    .background(appliedColor, RoundedCornerShape(12.dp))
-                    .border(2.dp, colorScheme.outline, RoundedCornerShape(12.dp))
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text("当前颜色", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colorScheme.onBackground)
-                Text(
-                    "#%02X%02X%02X".format(
-                        (appliedColor.toArgb() shr 16) and 0xFF,
-                        (appliedColor.toArgb() shr 8) and 0xFF,
-                        appliedColor.toArgb() and 0xFF
-                    ),
-                    fontSize = 12.sp,
-                    color = colorScheme.onSurfaceVariant
+                    .size(52.dp)
+                    .clip(MochiRoundedRectangle(16.dp))
+                    .background(Color(0xFFDD001B)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_netease_cloud_music),
+                    contentDescription = "网易云音乐",
+                    modifier = Modifier.size(32.dp)
                 )
             }
-            Text(
-                modeLabel,
-                fontSize = 12.sp,
-                color = colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colorScheme.primaryContainer)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "网易云音乐",
+                    style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
+                Text(
+                    text = if (loggedIn) "已登录，完成后自动同步歌单" else "未登录",
+                    style = MochiTheme.textStyles.footnote,
+                    color = if (loggedIn) scheme.primary else scheme.onSurfaceVariant
+                )
+            }
+            MochiIcon(
+                name = if (loggedIn) "checkmark-circle" else "log-in",
+                style = MochiIconStyle.Filled,
+                tint = if (loggedIn) scheme.primary else scheme.onSurfaceVariant,
+                size = 24.dp
             )
-            Icon(Icons.Filled.Colorize, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
-        Text(
-            "点击上方区域自定义颜色",
-            fontSize = 12.sp,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 壁纸取色 / 专辑封面取色
-        Row {
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        val res = ThemeColorUtil.extractFromWallpaper(context)
-                        if (res != null) {
-                            DownloadSettingsStore.setSeedColor(context, res)
-                            DownloadSettingsStore.setThemeSource(context, 1)
-                            Toast.makeText(context, "已从壁纸取色", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "无法读取系统壁纸", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Filled.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("壁纸取色")
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            OutlinedButton(
-                onClick = {
-                    DownloadSettingsStore.setThemeSource(context, 2)
-                    Toast.makeText(context, "已切换为跟随专辑封面", Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Filled.Album, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("专辑取色")
-            }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(Modifier.height(20.dp))
 
-        // ── 播放器进度条样式选择 ──
-        Text(
-            text = "播放器进度条样式",
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onBackground
-            ),
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Row {
-            PlayerStyleCard(
-                label = "默认",
-                style = ProgressBarStyle.DEFAULT,
-                selected = progressStyle == ProgressBarStyle.DEFAULT
-            ) { style -> progressStyle = style; applyStyle(context, style) }
-            Spacer(modifier = Modifier.width(10.dp))
-            PlayerStyleCard(
-                label = "圆条",
-                style = ProgressBarStyle.ROUND,
-                selected = progressStyle == ProgressBarStyle.ROUND
-            ) { style -> progressStyle = style; applyStyle(context, style) }
-            Spacer(modifier = Modifier.width(10.dp))
-            PlayerStyleCard(
-                label = "波形",
-                style = ProgressBarStyle.AUDIO,
-                selected = progressStyle == ProgressBarStyle.AUDIO
-            ) { style -> progressStyle = style; applyStyle(context, style) }
-            Spacer(modifier = Modifier.width(10.dp))
-            PlayerStyleCard(
-                label = "波浪",
-                style = ProgressBarStyle.WAVY,
-                selected = progressStyle == ProgressBarStyle.WAVY
-            ) { style -> progressStyle = style; applyStyle(context, style) }
-        }
-    }
+        FeatureRow(icon = "albums", title = "歌单与收藏同步", subtitle = "登录后可读取账号歌单与收藏，加歌删歌同步回账号")
+        FeatureRow(icon = "headset", title = "账号对应的音质", subtitle = "无损、Hi-Res 等档位需要账号权限")
+        FeatureRow(icon = "sparkles", title = "个性化推荐", subtitle = "私人漫游与每日推荐按账号的收听记录生成")
 
-    ColorPickerDialog(
-        show = showColorDialog,
-        initialSeed = if (seedColorState != 0L) seedColorState else appliedColor.toArgb().toLong() and 0xFFFFFFFFL,
-        onApply = { argbLong ->
-            DownloadSettingsStore.setSeedColor(context, argbLong)
-            DownloadSettingsStore.setThemeSource(context, 3)
-        },
-        onDismiss = { showColorDialog = false }
-    )
-}
+        Spacer(Modifier.height(24.dp))
 
-/**
- * 主题色 HSV 选择弹窗（与设置页取色 UI 一致）
- */
-@Composable
-private fun ColorPickerDialog(
-    show: Boolean,
-    initialSeed: Long,
-    onApply: (Long) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-
-    val initHsv = FloatArray(3).also {
-        android.graphics.Color.colorToHSV(initialSeed.toInt(), it)
-    }
-    var hue by remember(initialSeed) { mutableFloatStateOf(initHsv[0]) }
-    var saturation by remember(initialSeed) { mutableFloatStateOf(initHsv[1]) }
-    var brightness by remember(initialSeed) { mutableFloatStateOf(initHsv[2]) }
-
-    val previewColor = remember(hue, saturation, brightness) {
-        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
-    }
-
-    if (show) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("自定义主题色") },
-            text = {
-                Column {
-                    // 颜色预览
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(48.dp)
-                                .background(previewColor, RoundedCornerShape(12.dp))
-                                .border(2.dp, colorScheme.outline, RoundedCornerShape(12.dp))
-                        )
-                        Column {
-                            Text("选择颜色", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colorScheme.onSurface)
-                            Text(
-                                "#%02X%02X%02X".format(
-                                    (previewColor.toArgb() shr 16) and 0xFF,
-                                    (previewColor.toArgb() shr 8) and 0xFF,
-                                    previewColor.toArgb() and 0xFF
-                                ),
-                                fontSize = 12.sp,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 快速选择
-                    Text("快速选择", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                        listOf(
-                            0xFFFF5252.toInt(), 0xFFFF7043.toInt(), 0xFFFFA726.toInt(), 0xFF66BB6A.toInt(),
-                            0xFF26C6DA.toInt(), 0xFF42A5F5.toInt(), 0xFF5C6BC0.toInt(), 0xFFAB47BC.toInt(),
-                        ).forEach { colorInt ->
-                            val presetHsv = FloatArray(3)
-                            android.graphics.Color.colorToHSV(colorInt, presetHsv)
-                            Box(
-                                Modifier
-                                    .size(30.dp)
-                                    .background(Color(colorInt), CircleShape)
-                                    .border(
-                                        2.dp,
-                                        if (abs(hue - presetHsv[0]) < 2f) colorScheme.primary else Color.Transparent,
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        hue = presetHsv[0]
-                                        saturation = 1f
-                                        brightness = 1f
-                                    }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 色调
-                    Text("色调", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                    Slider(
-                        value = hue,
-                        onValueChange = { hue = it },
-                        valueRange = 0f..360f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))),
-                            activeTrackColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
-                        )
-                    )
-                    // 饱和度
-                    Text("饱和度", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                    Slider(
-                        value = saturation,
-                        onValueChange = { saturation = it },
-                        valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(thumbColor = previewColor, activeTrackColor = previewColor)
-                    )
-                    // 亮度
-                    Text("亮度", fontSize = 12.sp, color = colorScheme.onSurfaceVariant)
-                    Slider(
-                        value = brightness,
-                        onValueChange = { brightness = it },
-                        valueRange = 0.1f..1f,
-                        colors = SliderDefaults.colors(thumbColor = previewColor, activeTrackColor = previewColor)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onApply(previewColor.toArgb().toLong() and 0xFFFFFFFFL)
-                    onDismiss()
-                    Toast.makeText(context, "已应用主题色", Toast.LENGTH_SHORT).show()
-                }) {
-                    Text("保存")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text("取消")
-                }
-            },
-            containerColor = colorScheme.surface
-        )
-    }
-}
-
-private fun readPlayerProgressStyle(context: android.content.Context): ProgressBarStyle {
-    val saved = context.getSharedPreferences("music_player_prefs", android.content.Context.MODE_PRIVATE)
-        .getString("progress_bar_style", ProgressBarStyle.AUDIO.name)
-    return try {
-        ProgressBarStyle.valueOf(saved ?: ProgressBarStyle.AUDIO.name)
-    } catch (_: Exception) {
-        ProgressBarStyle.AUDIO
-    }
-}
-
-@Composable
-private fun RowScope.PlayerStyleCard(
-    label: String,
-    style: ProgressBarStyle,
-    selected: Boolean,
-    onSelect: (ProgressBarStyle) -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant)
-            .clickable(onClick = { onSelect(style) })
-            .padding(vertical = 14.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // 样式小预览（统一高度保持一致）
-        Box(
+        MochiButton(
+            onClick = onLogin,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
-                .padding(horizontal = 6.dp),
-            contentAlignment = Alignment.Center
+                .height(54.dp),
+            style = MochiButtonStyle.Filled
         ) {
-            when (style) {
-                ProgressBarStyle.DEFAULT -> {
-                    Slider(
-                        value = 0.6f,
-                        onValueChange = {},
-                        colors = SliderDefaults.colors(
-                            thumbColor = colorScheme.primary,
-                            activeTrackColor = colorScheme.primary,
-                            inactiveTrackColor = colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                ProgressBarStyle.ROUND -> {
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(10.dp)) {
-                        Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
-                            .background(colorScheme.outlineVariant))
-                        Box(Modifier.fillMaxWidth(0.6f).height(10.dp).clip(RoundedCornerShape(5.dp))
-                            .background(colorScheme.primary))
-                    }
-                }
-                ProgressBarStyle.AUDIO -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        repeat(7) { i ->
-                            val h = if (i / 7f < 0.6f) (7 + (i % 3) * 4).dp else 3.dp
-                            Box(
-                                Modifier
-                                    .width(3.dp)
-                                    .height(h)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(if (i / 7f < 0.6f) colorScheme.primary else colorScheme.outlineVariant)
-                            )
-                        }
-                    }
-                }
-                ProgressBarStyle.WAVY -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        repeat(9) { i ->
-                            val played = i / 9f < 0.6f
-                            val h = (8 + sin(i * 0.9f) * 5).toFloat().dp.coerceAtLeast(2.dp)
-                            Box(
-                                Modifier
-                                    .width(3.dp)
-                                    .height(h)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(if (played) colorScheme.primary else colorScheme.outlineVariant)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall.copy(
-                color = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold
+            MochiIcon(
+                name = if (loggedIn) "sync" else "log-in",
+                style = MochiIconStyle.Filled,
+                tint = scheme.onPrimary,
+                size = 20.dp
             )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (loggedIn) "重新登录 / 切换账号" else "登录网易云账号",
+                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onPrimary
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // 登录安全的说明：放在按钮下面，不拦路，但要一眼能看到
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MochiRoundedRectangle(18.dp))
+                .background(scheme.surfaceContainerLow)
+                .padding(14.dp)
+        ) {
+            MochiIcon(
+                name = "lock-closed",
+                style = MochiIconStyle.Filled,
+                tint = scheme.primary,
+                size = 18.dp
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "登录通过网易云官方网页完成，密码不会经过本应用；登录凭证加密保存在本机，退出登录后立即清除。",
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "也可以暂不登录：搜索与试听仍然可用，之后可在设置 → 账号管理中登录。",
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant
         )
     }
 }
 
+/** 听感页：播放 / 下载音质 + 播放器进度条样式 */
+@Composable
+private fun AudioStep(
+    playQuality: String,
+    downloadQuality: String,
+    progressStyle: String,
+    loggedIn: Boolean,
+    onPlayQuality: (String) -> Unit,
+    onDownloadQuality: (String) -> Unit,
+    onProgressStyle: (String) -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = "musical-notes",
+        title = "听感",
+        subtitle = "选择播放与下载音质，以及播放器进度条的显示样式。"
+    ) {
+        SectionLabel("播放音质")
+        MochiSegmentedControl(
+            selectedIndex = qualityIndex(playQuality),
+            onSelect = { index -> onPlayQuality(qualityKey(index)) },
+            items = persistentListOf("标准", "较高", "极高", "无损"),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        SectionLabel("下载音质")
+        MochiSegmentedControl(
+            selectedIndex = qualityIndex(downloadQuality),
+            onSelect = { index -> onDownloadQuality(qualityKey(index)) },
+            items = persistentListOf("标准", "较高", "极高", "无损"),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = if (loggedIn) {
+                "无损文件体积较大（单曲约 30–50 MB），存储空间紧张时建议选择极高。"
+            } else {
+                "未登录时高音质可能无法获取播放地址，登录后才会按所选档位返回。"
+            },
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(24.dp))
+
+        SectionLabel("播放器进度条")
+        // 预览：选中的样式画在卡片里，不点也能看出差别
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(MochiRoundedRectangle(22.dp))
+                .background(scheme.surfaceContainerHigh)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ProgressStylePreview(style = progressStyle, modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(12.dp))
+        MochiChipGroup(
+            wrap = true,
+            contentPadding = PaddingValues(0.dp)
+        ) {
+            progressStyleOptions.forEach { (key, label) ->
+                MochiChip(
+                    label = label,
+                    selected = progressStyle == key,
+                    onClick = { onProgressStyle(key) }
+                )
+            }
+        }
+    }
+}
+
+/** 外观页：深色模式 + 主题色来源 */
+@Composable
+private fun LookStep(
+    darkMode: Int,
+    themeSource: Int,
+    seedColor: Long,
+    onDarkMode: (Int) -> Unit,
+    onBuiltInColor: () -> Unit,
+    onPresetColor: (Long) -> Unit,
+    onWallpaperColor: () -> Unit,
+    onCoverColor: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = "color-palette",
+        title = "外观",
+        subtitle = "修改后立即生效，无需重启应用。"
+    ) {
+        SectionLabel("明暗")
+        MochiSegmentedControl(
+            selectedIndex = darkMode.coerceIn(0, 2),
+            onSelect = onDarkMode,
+            items = persistentListOf("跟随系统", "浅色", "深色"),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        SectionLabel("配色来源")
+        // 先选来源，内置配色选中后才展开可选颜色 —— 顺序反了会让人先挑颜色再挑来源
+        MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
+            MochiChip(
+                label = "内置配色",
+                selected = themeSource == 0 || themeSource == 3,
+                onClick = onBuiltInColor
+            )
+            MochiChip(
+                label = "壁纸取色",
+                selected = themeSource == 1,
+                onClick = onWallpaperColor
+            )
+            MochiChip(
+                label = "跟随专辑封面",
+                selected = themeSource == 2,
+                onClick = onCoverColor
+            )
+        }
+
+        AnimatedVisibility(
+            visible = themeSource == 0 || themeSource == 3,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = if (themeSource == 3) "可选颜色（当前：${themeSourceLabel(themeSource)}）" else "可选颜色",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 10.dp)
+                )
+                SeedColorSwatches(
+                    themeSource = themeSource,
+                    seedColor = seedColor,
+                    onPick = onPresetColor
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "「内置配色」里选的是应用自带的配色；壁纸与封面取色会跟随系统壁纸和当前播放的封面变化。",
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 习惯页：一屏把「每天都碰得到」的开关过一遍 */
+@Composable
+private fun HabitsStep(
+    autoPlayOnStart: Boolean,
+    keepPlaylist: Boolean,
+    autoCache: Boolean,
+    fadeEnabled: Boolean,
+    onAutoPlayChange: (Boolean) -> Unit,
+    onKeepPlaylistChange: (Boolean) -> Unit,
+    onAutoCacheChange: (Boolean) -> Unit,
+    onFadeChange: (Boolean) -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = "options",
+        title = "使用习惯",
+        subtitle = "以下选项决定应用启动与播放时的默认行为，之后可在设置中修改。"
+    ) {
+        MochiListSection {
+            MochiListRow(
+                title = "启动时继续播放",
+                subtitle = "打开应用后继续播放上次的歌曲",
+                leading = { MochiIcon("play-circle", style = MochiIconStyle.Filled, tint = scheme.primary) },
+                trailing = { MochiSwitch(checked = autoPlayOnStart, onCheckedChange = onAutoPlayChange) }
+            )
+            MochiListRow(
+                title = "离开后保留播放列表",
+                subtitle = "关闭后每次启动时播放列表为空",
+                leading = { MochiIcon("list", style = MochiIconStyle.Filled, tint = scheme.primary) },
+                trailing = { MochiSwitch(checked = keepPlaylist, onCheckedChange = onKeepPlaylistChange) }
+            )
+            MochiListRow(
+                title = "自动缓存常听歌曲",
+                subtitle = "按播放次数缓存，无网络时也可播放",
+                leading = { MochiIcon("cloud-download", style = MochiIconStyle.Filled, tint = scheme.primary) },
+                trailing = { MochiSwitch(checked = autoCache, onCheckedChange = onAutoCacheChange) }
+            )
+            MochiListRow(
+                title = "切歌淡入淡出",
+                subtitle = "歌曲首尾做淡入淡出过渡",
+                leading = { MochiIcon("pulse", style = MochiIconStyle.Filled, tint = scheme.primary) },
+                trailing = { MochiSwitch(checked = fadeEnabled, onCheckedChange = onFadeChange) }
+            )
+        }
+    }
+}
+
 /**
- * 完成页面
- * 
- * 显示引导完成的提示信息，引导用户开始使用应用。
+ * 权限页：只列真正影响听歌体验的四项，每项都能点进去开。
+ *
+ * 不弹系统权限框（除了通知，那个必须弹），而是逐项说明「开了有什么好处、不开会怎样」——
+ * 一次性连着要一堆权限，是让人直接卸载的最快方式。
  */
 @Composable
-fun CompletePage() {
-    val colorScheme = MaterialTheme.colorScheme
-    val primaryColor = colorScheme.primary
-    
-    // 纸屑颜色列表（基于主色调调和）
-    val confettiColors = remember(primaryColor) {
+private fun PermissionsStep(
+    notificationsGranted: Boolean,
+    allFilesGranted: Boolean,
+    batteryUnrestricted: Boolean,
+    onRequestNotification: () -> Unit,
+    onRequestAllFiles: () -> Unit,
+    onRequestBattery: () -> Unit,
+    onOpenDownloadPath: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = "lock-closed",
+        title = "权限与目录",
+        subtitle = "以下权限用于播放与下载，均可稍后在系统设置中开启或关闭。"
+    ) {
+        MochiListSection {
+            PermissionRow(
+                icon = "notifications",
+                title = "通知",
+                granted = notificationsGranted,
+                subtitle = "播放控制与下载进度显示在通知栏"
+            ) { onRequestNotification() }
+            PermissionRow(
+                icon = "folder-open",
+                title = "存储 / 所有文件访问",
+                granted = allFilesGranted,
+                subtitle = "将下载与缓存文件写入公共目录"
+            ) { onRequestAllFiles() }
+            PermissionRow(
+                icon = "battery-charging",
+                title = "后台不被清理",
+                granted = batteryUnrestricted,
+                subtitle = "减少长时间后台播放被系统中断的情况"
+            ) { onRequestBattery() }
+            MochiListRow(
+                title = "下载目录",
+                subtitle = "默认 Download/jianyin，可指定其他文件夹",
+                chevron = true,
+                onClick = onOpenDownloadPath,
+                leading = { MochiIcon("download", style = MochiIconStyle.Filled, tint = scheme.primary) }
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "蓝牙权限在连接耳机时由系统询问；悬浮窗权限仅在开启桌面歌词时使用。",
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 条款页：要点 + 两份可展开的全文 + 必须显式同意 */
+@Composable
+private fun PrivacyStep(
+    consentAccepted: Boolean,
+    onConsentChange: (Boolean) -> Unit,
+    onOpenDocument: (PolicyDocument) -> Unit,
+    onDecline: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    StepScaffold(
+        icon = PolicyIcons.Shield,
+        title = "隐私与条款",
+        subtitle = "继续之前，请阅读并同意以下条款。简音没有开发者服务器，也没有账号体系。"
+    ) {
+        FeatureRow(
+            icon = PolicyIcons.Lock,
+            title = "登录凭证仅保存在本机",
+            subtitle = "加密存储，退出登录后立即清除，不上传"
+        )
+        FeatureRow(
+            icon = PolicyIcons.Server,
+            title = "歌单与播放记录不上传",
+            subtitle = "保存在本机数据库，仅用于界面显示与统计"
+        )
+        FeatureRow(
+            icon = PolicyIcons.Document,
+            title = "仅崩溃信息会发送出去",
+            subtitle = "由腾讯 Bugly 收集崩溃堆栈，不包含账号与歌单"
+        )
+
+        Spacer(Modifier.height(15.dp))
+
+        MochiListSection {
+            MochiListRow(
+                title = PrivacyPolicyDocument.quotedTitle,
+                subtitle = "版本 ${PrivacyPolicyDocument.version}.0 · ${PrivacyPolicyDocument.updatedAt} 更新",
+                chevron = true,
+                onClick = { onOpenDocument(PrivacyPolicyDocument) },
+                leading = { MochiIcon(PolicyIcons.Shield, style = MochiIconStyle.Filled, tint = scheme.primary) }
+            )
+            MochiListRow(
+                title = TermsDocument.quotedTitle,
+                subtitle = "版本 ${TermsDocument.version}.0 · ${TermsDocument.updatedAt} 更新",
+                chevron = true,
+                onClick = { onOpenDocument(TermsDocument) },
+                leading = { MochiIcon(PolicyIcons.Document, style = MochiIconStyle.Filled, tint = scheme.primary) }
+            )
+            MochiListRow(
+                title = "我已阅读并同意上述条款",
+                subtitle = "包含《隐私政策》与《用户协议》；如不同意，可选择退出应用",
+                onClick = { onConsentChange(!consentAccepted) },
+                leading = {
+                    MochiIcon(
+                        name = if (consentAccepted) "checkmark-circle" else PolicyIcons.Shield,
+                        style = MochiIconStyle.Filled,
+                        tint = if (consentAccepted) scheme.primary else scheme.onSurfaceVariant
+                    )
+                },
+                trailing = {
+                    MochiSwitch(checked = consentAccepted, onCheckedChange = onConsentChange)
+                }
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        MochiButton(onClick = onDecline, style = MochiButtonStyle.Text) {
+            Text(
+                text = "不同意并退出",
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** 完成页：把刚才的选择摊开给用户看，然后收尾 */
+@Composable
+private fun DoneStep(summary: OnboardingSummary) {
+    val scheme = MochiTheme.colorScheme
+    val confettiColors = remember(scheme.primary) {
         listOf(
-            androidx.compose.ui.graphics.Color(0xfffce18a),
-            androidx.compose.ui.graphics.Color(0xFF009688),
-            androidx.compose.ui.graphics.Color(0xfff4306d),
-            androidx.compose.ui.graphics.Color(0xffb48def),
-            androidx.compose.ui.graphics.Color(0xFF95FF82),
-            androidx.compose.ui.graphics.Color(0xFF82ECFF),
-            androidx.compose.ui.graphics.Color(0xFFFF9800),
-            androidx.compose.ui.graphics.Color(0xFF0E008A)
+            scheme.primary,
+            scheme.tertiary,
+            scheme.secondary,
+            scheme.primaryContainer,
+            Color(0xFFFCE18A),
+            Color(0xFF82ECFF)
         ).map { it.toArgb() }
     }
-    
-    // Default 粒子效果（参考 ImageToolbox）
     val parties = remember(confettiColors) {
         listOf(
             Party(
@@ -1257,164 +1113,543 @@ fun CompletePage() {
                 spread = Spread.ROUND,
                 colors = confettiColors,
                 shapes = listOf(Shape.Square, Shape.Circle, Shape.Rectangle(0.2f)),
-                emitter = Emitter(duration = 2, TimeUnit.SECONDS).perSecond(100),
+                emitter = Emitter(duration = 2, TimeUnit.SECONDS).perSecond(90),
                 position = Position.Relative(0.0, 0.0).between(Position.Relative(1.0, 0.0))
             ),
             Party(
                 speed = 10f,
-                maxSpeed = 30f,
+                maxSpeed = 26f,
                 damping = 0.9f,
                 angle = Angle.RIGHT - 45,
                 spread = 60,
                 colors = confettiColors,
-                shapes = listOf(Shape.Square, Shape.Circle, Shape.Rectangle(0.2f)),
-                emitter = Emitter(duration = 2, TimeUnit.SECONDS).perSecond(100),
+                shapes = listOf(Shape.Square, Shape.Circle),
+                emitter = Emitter(duration = 2, TimeUnit.SECONDS).perSecond(70),
                 position = Position.Relative(0.0, 1.0)
-            ),
-            Party(
-                speed = 10f,
-                maxSpeed = 30f,
-                damping = 0.9f,
-                angle = Angle.RIGHT - 135,
-                spread = 60,
-                colors = confettiColors,
-                shapes = listOf(Shape.Square, Shape.Circle, Shape.Rectangle(0.2f)),
-                emitter = Emitter(duration = 2, TimeUnit.SECONDS).perSecond(100),
-                position = Position.Relative(1.0, 1.0)
             )
         )
     }
-    
-    Box(
-        modifier = Modifier.fillMaxSize()
-    ) {
-        // 纸屑效果
-        KonfettiView(
-            modifier = Modifier.fillMaxSize(),
-            parties = parties
-        )
-        
-        // 内容
+
+    Box(Modifier.fillMaxSize()) {
+        KonfettiView(modifier = Modifier.fillMaxSize(), parties = parties)
+
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .padding(32.dp),
-            verticalArrangement = Arrangement.Center,
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(Modifier.height(40.dp))
+            OnboardIconTile(name = "checkmark-circle", size = 88.dp)
+            Spacer(Modifier.height(22.dp))
             Text(
-                text = "完成",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            )
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // 完成说明
-            Text(
-                text = "设置完成，让我们开始吧",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onBackground
+                text = "设置好了",
+                style = MochiTheme.textStyles.largeTitle.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
                 ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                color = scheme.onBackground
             )
-            
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "以上设置均可在设置页修改。",
+                style = MochiTheme.textStyles.body.copy(textAlign = TextAlign.Center),
+                color = scheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(26.dp))
+
+            MochiListSection {
+                MochiListRow(
+                    title = "网易云账号",
+                    value = if (summary.loggedIn) "已登录" else "未登录",
+                    leading = {
+                        MochiIcon(
+                            name = "person-circle",
+                            style = MochiIconStyle.Filled,
+                            tint = if (summary.loggedIn) scheme.primary else scheme.onSurfaceVariant
+                        )
+                    }
+                )
+                MochiListRow(
+                    title = "播放音质",
+                    value = summary.playQualityLabel,
+                    leading = { MochiIcon("musical-notes", style = MochiIconStyle.Filled, tint = scheme.primary) }
+                )
+                MochiListRow(
+                    title = "外观",
+                    value = summary.lookLabel,
+                    leading = { MochiIcon("color-palette", style = MochiIconStyle.Filled, tint = scheme.primary) }
+                )
+                MochiListRow(
+                    title = "已开启的播放习惯",
+                    value = "${summary.habitCount} 项",
+                    leading = { MochiIcon("options", style = MochiIconStyle.Filled, tint = scheme.primary) }
+                )
+            }
+
+            if (!summary.loggedIn) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "当前未登录网易云。需要同步歌单时，可在设置 → 账号管理中登录。",
+                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                    color = scheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(40.dp))
         }
     }
 }
 
+// ────────────────────────────── 零件 ──────────────────────────────
 
-
+/**
+ * 每一步的外壳：图标块 + 大标题 + 一句说明 + 内容。
+ *
+ * 图标统一实心、圆角、颜色取主题主色 —— 全页只有这一处图标风格，上下滑动时不会跳。
+ */
 @Composable
-fun PermissionItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun StepScaffold(
+    icon: String,
     title: String,
-    description: String,
-    onClick: () -> Unit = {}
+    subtitle: String,
+    content: @Composable ColumnScope.() -> Unit
 ) {
+    val scheme = MochiTheme.colorScheme
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        OnboardIconTile(name = icon)
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = title,
+            style = MochiTheme.textStyles.largeTitle.copy(fontWeight = FontWeight.ExtraBold),
+            color = scheme.onBackground
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = subtitle,
+            style = MochiTheme.textStyles.body,
+            color = scheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(22.dp))
+
+        content()
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+/** 图标块：G2 圆角方块 + 实心图标，颜色全部从主题来 */
+@Composable
+private fun OnboardIconTile(
+    name: String,
+    size: Dp = 64.dp
+) {
+    val scheme = MochiTheme.colorScheme
+    Box(
+        Modifier
+            .size(size)
+            .clip(MochiRoundedRectangle(size * 0.32f))
+            .background(scheme.primaryContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        MochiIcon(
+            name = name,
+            style = MochiIconStyle.Filled,
+            tint = scheme.primary,
+            size = size * 0.46f
+        )
+    }
+}
+
+/** 一行「图标 + 标题 + 说明」，欢迎页和登录页的卖点用它 */
+@Composable
+private fun FeatureRow(
+    icon: String,
+    title: String,
+    subtitle: String
+) {
+    val scheme = MochiTheme.colorScheme
     Row(
-        modifier = Modifier
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clickable(onClick = onClick),
-        verticalAlignment = Alignment.Top
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(
-                    MaterialTheme.colorScheme.primaryContainer,
-                    RoundedCornerShape(12.dp)
-                )
-                .padding(12.dp)
+            Modifier
+                .size(40.dp)
+                .clip(MochiRoundedRectangle(13.dp))
+                .background(scheme.primary.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            MochiIcon(name = icon, style = MochiIconStyle.Filled, tint = scheme.primary, size = 20.dp)
         }
-        
-        Spacer(modifier = Modifier.width(16.dp))
-        
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onBackground
             )
             Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                text = subtitle,
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant
             )
         }
     }
 }
 
+/** 小标题：分组上方那行字，字号和设置页一致 */
 @Composable
-fun TypingText(text: String) {
-    var displayText by remember { mutableStateOf("") }
-    var isDeleting by remember { mutableStateOf(false) }
-    var currentIndex by remember { mutableStateOf(0) }
-    
-    LaunchedEffect(Unit) {
-        while (true) {
-            if (!isDeleting) {
-                if (currentIndex < text.length) {
-                    displayText = text.substring(0, currentIndex + 1)
-                    currentIndex++
-                    delay(200)
-                } else {
-                    delay(1000)
-                    isDeleting = true
-                }
-            } else {
-                if (currentIndex > 0) {
-                    displayText = text.substring(0, currentIndex - 1)
-                    currentIndex--
-                    delay(100)
-                } else {
-                    delay(500)
-                    isDeleting = false
-                }
-            }
-        }
-    }
-    
+private fun SectionLabel(text: String) {
     Text(
-        text = displayText,
-        style = MaterialTheme.typography.headlineSmall.copy(
-            color = MaterialTheme.colorScheme.onBackground
-        ),
-        textAlign = TextAlign.Center
+        text = text,
+        style = MochiTheme.textStyles.navTitle,
+        color = MochiTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, bottom = MochiListDefaults.HeaderGap)
     )
 }
 
+/**
+ * 未登录提示：登录页之后的几步，顶部一直挂一条，点一下回登录页。
+ *
+ * 放在根布局而不是每页里，是为了让它在滑动过程中位置和高度都不动 —— 翻页时提示跟着跳一下会很脏。
+ */
+@Composable
+private fun LoginNudge(onGoLogin: () -> Unit) {
+    val scheme = MochiTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MochiRoundedRectangle(18.dp))
+            .background(scheme.tertiaryContainer.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onGoLogin
+            )
+            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        MochiIcon(name = "person-circle", style = MochiIconStyle.Filled, tint = scheme.onTertiaryContainer, size = 20.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "未登录网易云，暂时无法同步歌单",
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onTertiaryContainer,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "去登录",
+            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Bold),
+            color = scheme.onTertiaryContainer
+        )
+    }
+}
+
+/** 权限行：右边显示「已开启」或「去开启」 */
+@Composable
+private fun PermissionRow(
+    icon: String,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onClick: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    MochiListRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        leading = {
+            MochiIcon(
+                name = icon,
+                style = MochiIconStyle.Filled,
+                tint = if (granted) scheme.primary else scheme.onSurfaceVariant
+            )
+        },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (granted) {
+                    MochiIcon("checkmark-circle", style = MochiIconStyle.Filled, tint = scheme.primary, size = 20.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = if (granted) "已开启" else "去开启",
+                    style = MochiTheme.textStyles.footnote.copy(
+                        fontWeight = if (granted) FontWeight.Normal else FontWeight.Bold
+                    ),
+                    color = if (granted) scheme.onSurfaceVariant else scheme.primary
+                )
+            }
+        }
+    )
+}
+
+/** 底部：页点 + 上一步 / 继续 */
+@Composable
+private fun OnboardFooter(
+    pagerState: PagerState,
+    page: Int,
+    enabled: Boolean,
+    primaryLabel: String,
+    primaryStyle: MochiButtonStyle,
+    onBack: () -> Unit,
+    onPrimary: () -> Unit
+) {
+    val scheme = MochiTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        MochiPageControl(
+            pageCount = PAGE_COUNT,
+            position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+            onPageSelect = { target -> scope.launch { pagerState.animateScrollToPage(target) } },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            maxVisible = PAGE_COUNT,
+            colors = MochiPageControlDefaults.colors(
+                active = scheme.primary,
+                inactive = scheme.onSurfaceVariant.copy(alpha = 0.3f)
+            )
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (page > PAGE_WELCOME) {
+                MochiButton(onClick = onBack, style = MochiButtonStyle.Text) {
+                    Text(
+                        text = "上一步",
+                        style = MochiTheme.textStyles.body,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            MochiButton(
+                onClick = onPrimary,
+                enabled = enabled,
+                modifier = Modifier
+                    .height(52.dp)
+                    .widthIn(min = 150.dp),
+                style = primaryStyle
+            ) {
+                Text(
+                    text = primaryLabel,
+                    style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Bold),
+                    color = if (primaryStyle == MochiButtonStyle.Filled) scheme.onPrimary else scheme.primary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 进度条样式预览：四种画法各画各的，用主题色。
+ *
+ * 不引第三方组件，直接用 Canvas 画 —— 进度条本来就是几根线，
+ * 这里的重点是让人在选之前看出「波形」和「波浪」的区别。
+ */
+@Composable
+private fun ProgressStylePreview(
+    style: String,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MochiTheme.colorScheme
+    val active = scheme.primary
+    val track = scheme.onSurfaceVariant.copy(alpha = 0.22f)
+    val progress = 0.62f
+
+    Canvas(modifier = modifier.height(40.dp)) {
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        when (style) {
+            PROGRESS_ROUND -> {
+                val barHeight = 10.dp.toPx()
+                val radius = barHeight / 2f
+                drawRoundRect(
+                    color = track,
+                    topLeft = Offset(0f, cy - radius),
+                    size = Size(w, barHeight),
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+                drawRoundRect(
+                    color = active,
+                    topLeft = Offset(0f, cy - radius),
+                    size = Size(w * progress, barHeight),
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+            }
+
+            PROGRESS_AUDIO -> {
+                val count = 34
+                val gap = 2.dp.toPx()
+                val barWidth = (w - gap * (count - 1)) / count
+                for (i in 0 until count) {
+                    // 固定的伪随机高度：同一个位置每次画出来一样，不会闪
+                    val seed = ((i * 37) % 11) / 11f
+                    val barHeight = (h * (0.28f + seed * 0.72f)).coerceAtMost(h)
+                    val played = i.toFloat() / count <= progress
+                    drawRoundRect(
+                        color = if (played) active else track,
+                        topLeft = Offset(i * (barWidth + gap), cy - barHeight / 2f),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+
+            PROGRESS_WAVY -> {
+                val path = Path()
+                val playedPath = Path()
+                val amplitude = h * 0.22f
+                val steps = 64
+                for (i in 0..steps) {
+                    val x = w * i / steps
+                    val y = cy + amplitude * kotlin.math.sin(i / steps.toFloat() * 6.2f * 1.5f)
+                    if (i == 0) {
+                        path.moveTo(x, y)
+                        playedPath.moveTo(x, y)
+                    } else {
+                        path.lineTo(x, y)
+                        if (x <= w * progress) playedPath.lineTo(x, y)
+                    }
+                }
+                drawPath(path, track, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(playedPath, active, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+            }
+
+            else -> {
+                drawRoundRect(
+                    color = track,
+                    topLeft = Offset(0f, cy - 2.dp.toPx()),
+                    size = Size(w, 4.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+                drawRoundRect(
+                    color = active,
+                    topLeft = Offset(0f, cy - 2.dp.toPx()),
+                    size = Size(w * progress, 4.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+                drawCircle(
+                    color = active,
+                    radius = 7.dp.toPx(),
+                    center = Offset(w * progress, cy)
+                )
+                drawCircle(
+                    color = scheme.surface,
+                    radius = 3.dp.toPx(),
+                    center = Offset(w * progress, cy)
+                )
+            }
+        }
+    }
+}
+
+// ────────────────────────────── 数据与小工具 ──────────────────────────────
+
+/** 完成页摊开的四条摘要 */
+private data class OnboardingSummary(
+    val loggedIn: Boolean,
+    val playQualityLabel: String,
+    val lookLabel: String,
+    val habitCount: Int
+)
+
+private const val PROGRESS_DEFAULT = "DEFAULT"
+private const val PROGRESS_ROUND = "ROUND"
+private const val PROGRESS_AUDIO = "AUDIO"
+private const val PROGRESS_WAVY = "WAVY"
+
+private val progressStyleOptions = listOf(
+    PROGRESS_DEFAULT to "默认",
+    PROGRESS_ROUND to "圆条",
+    PROGRESS_AUDIO to "波形",
+    PROGRESS_WAVY to "波浪"
+)
+
+/** 引导页给的四个档位，够覆盖常见需求；更细的档位去设置页挑 */
+private val onboardingQualities = listOf("standard", "higher", "exhigh", "lossless")
+
+private fun qualityIndex(level: String): Int =
+    onboardingQualities.indexOf(level).takeIf { it >= 0 } ?: 2
+
+private fun qualityKey(index: Int): String =
+    onboardingQualities.getOrElse(index) { "exhigh" }
+
+private fun qualityLabel(level: String): String = when (level) {
+    "standard" -> "标准"
+    "higher" -> "较高"
+    "exhigh" -> "极高"
+    "lossless" -> "无损"
+    "hires" -> "Hi-Res"
+    "jyeffect" -> "高清环绕"
+    "sky" -> "沉浸环绕"
+    "jymaster" -> "母带"
+    else -> level
+}
+
+private fun themeSourceLabel(source: Int): String = when (source) {
+    1 -> "按壁纸配色"
+    2 -> "跟随专辑封面"
+    3 -> "自选的内置色"
+    else -> "内置配色"
+}
+
+private fun lookLabel(darkMode: Int, themeSource: Int): String {
+    val mode = when (darkMode) {
+        1 -> "浅色"
+        2 -> "深色"
+        else -> "跟随系统"
+    }
+    return "$mode · ${themeSourceLabel(themeSource)}"
+}
+
+private const val PLAYER_PREFS = "music_player_prefs"
+private const val KEY_PROGRESS_STYLE = "progress_bar_style"
+
+private fun readProgressStyle(context: Context): String {
+    val saved = context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_PROGRESS_STYLE, PROGRESS_AUDIO)
+    return if (progressStyleOptions.any { it.first == saved }) saved!! else PROGRESS_AUDIO
+}
+
+private fun writeProgressStyle(context: Context, style: String) {
+    context.getSharedPreferences(PLAYER_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(KEY_PROGRESS_STYLE, style).apply()
+}
+
+private fun hasNotificationPermission(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+
+private fun hasManageStorageAccess(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        true
+    }
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+}

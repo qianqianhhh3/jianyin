@@ -13,8 +13,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -62,6 +65,10 @@ import kotlin.math.max
  * 7. 搜索视频
  *    val results = runBlocking { biliApi.searchVideos("关键词") }
  */
+/** 收藏夹分页与分 p 展开的并发上限：B 站这两个接口都是轻量的，开太多反而会被限流 */
+private const val FavPageConcurrency = 4
+private const val FavExpandConcurrency = 6
+
 class BiliApi private constructor(
     private val context: Context,
     private val cookieRepo: BiliCookieRepository,
@@ -760,19 +767,44 @@ class BiliClient(
         return code == 0
     }
 
-    suspend fun getAllFavFolderItems(mediaId: Long): List<FavResourceItem> {
-        val items = mutableListOf<FavResourceItem>()
-        var page = 1
+    /**
+     * 一个收藏夹的全部视频。
+     *
+     * 分页是并发的：每轮同时请求 [FavPageConcurrency] 页，直到某一页不满 20 条为止。
+     * 原来一页一页串行拉，200 个收藏要 10 个来回；现在 3 个来回就完事。
+     */
+    suspend fun getAllFavFolderItems(mediaId: Long): List<FavResourceItem> = coroutineScope {
         val pageSize = 20
+        val permits = Semaphore(FavPageConcurrency)
+        val pages = mutableListOf<List<FavResourceItem>>()
+        var next = 1
+        var done = false
+        while (!done) {
+            val batch = (next until next + FavPageConcurrency).toList()
+            val loaded = batch
+                .map { page ->
+                    async {
+                        permits.withPermit {
+                            page to runCatching { getFavFolderItems(mediaId, page, pageSize) }
+                                .getOrDefault(emptyList())
+                        }
+                    }
+                }
+                .awaitAll()
+                .sortedBy { it.first }
 
-        while (true) {
-            val pageItems = getFavFolderItems(mediaId, page, pageSize)
-            items.addAll(pageItems)
-            if (pageItems.size < pageSize) break
-            page++
+            for ((_, items) in loaded) {
+                pages.add(items)
+                if (items.size < pageSize) {
+                    done = true
+                    break
+                }
+            }
+            next += FavPageConcurrency
+            // 整批都空：收藏夹到底了或者请求全失败，别死循环
+            if (loaded.all { it.second.isEmpty() }) done = true
         }
-
-        return items
+        pages.flatten()
     }
 
     suspend fun getFavFolderItems(mediaId: Long, page: Int = 1, pageSize: Int = 20): List<FavResourceItem> {

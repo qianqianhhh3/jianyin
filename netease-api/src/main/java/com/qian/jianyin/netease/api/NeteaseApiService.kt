@@ -840,8 +840,69 @@ object NeteaseApiService {
         return@withContext playlists
     }
 
-    /** 把歌曲加入网易云歌单（仅自己的歌单可写） */
-    suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>): Boolean =
+    /**
+     * 发现页的分类歌单（与 MeloX 的 `explorePlaylists` 同一份路由）。
+     *
+     * 四种走法：
+     * - `推荐歌单`：`/weapi/personalized/playlist`，登录过就带个性化，没登录是公共热门；
+     * - `排行榜`：`/eapi/api/toplist`，每个榜单本身是一份歌单，点进去看歌曲；
+     * - `精品歌单`：`/eapi/api/playlist/highquality/list`，按收藏时间倒序；
+     * - 其余（华语 / 欧美 / 流行 …）：`/eapi/api/playlist/list`，`cat` 原样传中文，`order=hot`。
+     *
+     * @param category 分类名，中文原样传给网易云
+     * @param limit 一次要多少张；发现页是网格，60 张够滚两屏
+     */
+    suspend fun getExplorePlaylists(category: String, limit: Int = 60): List<NeteasePlaylistResult> =
+        withContext(Dispatchers.IO) {
+            val raw: String = when (category) {
+                "推荐歌单" -> client.getRecommendedPlaylists(limit, usePersistedCookies = isLoggedIn)
+                "排行榜" -> client.getToplists()
+                "精品歌单" -> client.getHighQualityPlaylists(limit)
+                else -> client.getCategoryPlaylists(category, limit)
+            }
+            parseDiscoverPlaylists(raw, category)
+        }
+
+    /** 发现页三种返回结构：个性化是 `result`，排行榜是 `list`，其余是 `playlists` */
+    private fun parseDiscoverPlaylists(raw: String, category: String): List<NeteasePlaylistResult> {
+        val root = JSONObject(raw)
+        val array = when (category) {
+            "推荐歌单" -> root.optJSONArray("result")
+            "排行榜" -> root.optJSONArray("list")
+            else -> root.optJSONArray("playlists")
+        } ?: return emptyList()
+
+        val out = mutableListOf<NeteasePlaylistResult>()
+        for (i in 0 until array.length()) {
+            val pl = array.optJSONObject(i) ?: continue
+            val id = pl.optString("id", "").ifBlank { pl.optString("playlistId", "") }
+            val name = pl.optString("name", "").cleanNullText()
+            if (id.isBlank() || name.isBlank()) continue
+            out.add(
+                NeteasePlaylistResult(
+                    id = id,
+                    name = name,
+                    // 排行榜下发的封面字段叫 coverImgUrl，其余两种都是 picUrl
+                    picUrl = pl.optString("picUrl", "")
+                        .ifBlank { pl.optString("coverImgUrl", "") }
+                        .cleanNullText(),
+                    trackCount = pl.optInt("trackCount", 0),
+                    creatorNickname = (pl.optJSONObject("creator")
+                        ?.optString("nickname")
+                        ?: pl.optJSONObject("creator")?.optString("userName"))?.cleanNullText(),
+                    creatorId = pl.optJSONObject("creator")?.optLong("userId", -1L) ?: -1L,
+                    playCount = pl.optLong("playCount", 0L),
+                    description = (pl.optString("copywriter", "").ifBlank {
+                        pl.optString("description", "")
+                    }).cleanNullText(),
+                    updateFrequency = pl.optString("updateFrequency", "").cleanNullText()
+                )
+            )
+        }
+        return out.distinctBy { it.id }
+    }
+
+    /** 把歌曲加入网易云歌单（仅自己的歌单可写） */    suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>): Boolean =
         withContext(Dispatchers.IO) { mutatePlaylistTracks(playlistId, songIds, "add") }
 
     /** 从网易云歌单移除歌曲（仅自己的歌单可写） */

@@ -578,6 +578,46 @@ class NeteaseClient {
         return request(url, params, CryptoMode.WEAPI, "POST", usePersistedCookies = usePersistedCookies)
     }
 
+    /**
+     * 发现页·分类歌单：`/api/playlist/list`，`cat` 是中文分类名，`order` 用 hot（最热）。
+     *
+     * 注意路径写的是 eapi 上的一段（[callEApi] 自己补 `/eapi`，加密时再换回 `/api`）：
+     * 这里传 `/api/playlist/list` 会拼成 `/eapi/api/playlist/list`，签名里的 uri 也跟着多一层，
+     * 服务端认不到就会回空数组 —— 发现页除了「推荐歌单」全是空白的坑就在这。
+     */
+    @Throws(IOException::class)
+    fun getCategoryPlaylists(
+        cat: String,
+        limit: Int = 60,
+        offset: Int = 0,
+        order: String = "hot"
+    ): String = callEApi(
+        "/playlist/list",
+        mapOf(
+            "cat" to cat,
+            "order" to order,
+            "offset" to offset,
+            "limit" to limit,
+            "total" to true
+        )
+    )
+
+    /** 发现页·排行榜：`/api/toplist`，每个榜单本身就是一份歌单 */
+    @Throws(IOException::class)
+    fun getToplists(): String = callEApi("/toplist", emptyMap())
+
+    /** 发现页·精品歌单：`/api/playlist/highquality/list`，按最新收藏时间倒序 */
+    @Throws(IOException::class)
+    fun getHighQualityPlaylists(limit: Int = 60, cat: String = "全部"): String = callEApi(
+        "/playlist/highquality/list",
+        mapOf(
+            "cat" to cat,
+            "limit" to limit,
+            "lasttime" to 0,
+            "total" to true
+        )
+    )
+
     @Throws(IOException::class)
     fun getCurrentUserId(): Long {
         cachedUserId.takeIf { it > 0L }?.let { return it }
@@ -656,13 +696,24 @@ class NeteaseClient {
         }
     }
 
+    /**
+     * 喜欢 / 取消喜欢一首歌。
+     *
+     * 走 eapi `/api/radio/like`（MeloX 的登录态分支就是这条，参数 alg=itembased / trackId / like / time）。
+     * 原来那版 weapi `/song/like` 现在经常返回 code=200 但云端喜欢列表根本不动，
+     * 界面上看着同步成功、实际没同步 —— 和播放器里点红心后云端毫无变化是同一个症状。
+     *
+     * 请求体里的 header / e_r 由 [callEApi] 按 MeloX 的字段补好，
+     * 加密时那个 `/eapi` 会自动换回 `/api` 参与 digest，所以这里传 eapi 之后的路径。
+     */
     @Throws(IOException::class)
     fun likeSong(songId: Long, like: Boolean = true, time: Long? = null): String {
         val params = mutableMapOf<String, Any>(
+            "alg" to "itembased",
             "trackId" to songId.toString(),
-            "like" to like.toString()
+            "like" to like,
+            "time" to (time ?: 3L).toString()
         )
-        time?.let { params["time"] = it.toString() }
-        return callWeApi("/song/like", params, usePersistedCookies = true)
+        return callEApi("/radio/like", params, usePersistedCookies = true)
     }
 }
