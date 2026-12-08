@@ -6,9 +6,9 @@
 
 **一个现代化的多平台音乐播放器**
 
-[![Version](https://img.shields.io/badge/版本-6.0.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
+[![Version](https://img.shields.io/badge/版本-6.1.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.0-blue.svg?style=flat-square)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/qianqianhhh3/jianyin?style=flat-square)](https://github.com/qianqianhhh3/jianyin/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/qianqianhhh3/jianyin?style=flat-square)](https://github.com/qianqianhhh3/jianyin/network/members)
@@ -21,7 +21,7 @@
 
 ## 项目简介
 
-简音是一款使用 Kotlin 和 Jetpack Compose 开发的现代化 Android 音乐播放器。采用 MVVM 架构，结合 Material Design 3 设计规范，为用户提供流畅、美观的音乐体验。
+简音是一款使用 Kotlin 和 Jetpack Compose 开发的现代化 Android 音乐播放器。采用 MVVM 架构，界面由 [mochi-compose](https://github.com/feice11/mochi-compose) 组件库搭成——iOS 26 式的 G2 连续圆角、可打断弹簧动效与液态玻璃材质，配色仍由 Material You 动态取色驱动，两套语言共用同一套色板。
 
 > **重要声明**：出于项目存活考虑，本项目已不再依赖 Meting API，现已独立实现网易云和 Bilibili 的音乐接口。
 
@@ -39,11 +39,26 @@
 
 </div>
 
+### 引导流程
+
+首次启动会走完八步引导：登录、音质、外观、使用习惯、权限、隐私条款。每一页都用 mochi 的组件与图标搭成，图标为实心圆角并跟随主题色；不支持跳过与手势翻页，条款必须显式同意。
+
+<div align="center">
+
+| 欢迎 | 登录网易云 | 听感 | 外观 |
+|:---:|:---:|:---:|:---:|
+| <img src="images/onboarding/01-welcome.jpg" width="200" alt="引导-欢迎"> | <img src="images/onboarding/02-login.jpg" width="200" alt="引导-登录"> | <img src="images/onboarding/03-audio.jpg" width="200" alt="引导-听感"> | <img src="images/onboarding/04-look.jpg" width="200" alt="引导-外观"> |
+
+| 使用习惯 | 权限与目录 | 隐私条款 | 完成 |
+|:---:|:---:|:---:|:---:|
+| <img src="images/onboarding/05-habits.jpg" width="200" alt="引导-习惯"> | <img src="images/onboarding/06-permissions.jpg" width="200" alt="引导-权限"> | <img src="images/onboarding/07-privacy.jpg" width="200" alt="引导-隐私条款"> | <img src="images/onboarding/08-done.jpg" width="200" alt="引导-完成"> |
+
+</div>
+
 ## 核心特性
 
 - **多平台音乐支持** - 集成网易云音乐、Bilibili、本地音乐多平台播放
-- **现代化 UI** - 基于 Material Design 3 和 Jetpack Compose
-- **动态取色 (Material You)** - 基于 MaterialKolor 的动态主题配色
+- **mochi 组件库** - 界面由 [mochi-compose](https://github.com/feice11/mochi-compose) 搭成：G2 连续曲率圆角、可打断弹簧动效、液态玻璃材质、自适应触感；图标统一取库内实心圆角图标并跟随主题色
 - **后台播放** - 支持锁屏控制、通知栏控制和媒体会话，主界面单实例运行，后台挂起回前台不会叠加界面
 - **播放淡入淡出** - 播放、暂停与切歌时按等功率包络渐变音量，曲线（等功率/平滑/线性）与时长可调
 - **今日推荐 / 雷达歌单** - 首页个人日推与私人雷达按自然日缓存，离线时仍可继续播放
@@ -53,10 +68,14 @@
 - **音乐下载与导入** - 支持在线下载和本地文件导入
 - **毛玻璃效果 (Haze)** - 精美的模糊视觉效果
 - **动态流光背景** - Android 13+ RuntimeShader (AGSL) 驱动的全屏播放器流光着色器背景，颜色随封面自动取色
+- **动态取色 (Material You)** - 基于 MaterialKolor 生成配色，配色来源可选内置配色 / 壁纸 / 专辑封面
 - **深色模式** - 完整的深色/浅色主题支持，支持跟随系统
 - **桌面歌词** - 悬浮桌面歌词服务
 - **数据备份与恢复** - 支持播放列表和设置的备份还原
-- **引导页** - 首次启动引导，含彩纸 (Konfetti) 粒子特效
+- **八步引导页** - 欢迎 / 登录网易云 / 听感 / 外观 / 使用习惯 / 权限与目录 / 隐私条款 / 完成，全程 mochi 组件，不可跳过、不可手势翻页
+- **引导内登录** - 直接调起网易云官方网页登录，登录后自动补一次歌单同步
+- **隐私政策与用户协议** - 内置全文（10 节 + 9 节），必须显式同意才能继续；条款升版后老用户只补确认这一步
+- **配色来源分档** - 内置配色（8 支可选）/ 壁纸取色 / 跟随专辑封面，引导与设置页同一套逻辑
 - **里程碑弹窗** - 连续启动 1 天/7 天/30 天/365 天的庆祝提示
 - **用户统计** - 追踪播放次数、连续启动天数、常听时段
 - **一言 (Hitokoto)** - 首页一言展示
@@ -68,17 +87,19 @@
 
 ### 开发语言
 
-- **Kotlin 2.1.0** - 现代化 Android 开发语言
+- **Kotlin 2.3.0** - 现代化 Android 开发语言
 
 ### 核心框架
 
-- **Jetpack Compose** - 声明式 UI 框架
-  - `androidx.compose.material3:material3:1.3.0`
-  - `androidx.compose.ui:ui:1.7.0`
-  - `androidx.compose.material:material-icons-extended:1.7.0`
+- **Jetpack Compose** - 声明式 UI 框架（BOM `2026.02.01`，实际解析 ui 1.10.4 / material3 1.4.0）
+  - `androidx.compose.ui:ui`
+  - `androidx.compose.material3:material3`
+  - `androidx.compose.material:material-icons-extended`
 - **AndroidX Activity Compose** - `androidx.activity:activity-compose:1.10.1`
-- **AndroidX Navigation Compose** - `androidx.navigation:navigation-compose:2.7.0`
-- **AndroidX Lifecycle ViewModel Compose** - `androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0`
+- **mochi-compose 0.3.0** - `io.github.feice11:mochi-compose` iOS 式组件库（主题、列表、导航、玻璃、动效、取色器）
+- **mochi-icons 0.3.0** - `io.github.feice11:mochi-icons` 图标集（Ionicons，Outline / Filled / Sharp 三种画法）
+- **AndroidX Navigation Compose** - `androidx.navigation:navigation-compose:2.8.9`
+- **AndroidX Lifecycle ViewModel Compose** - `androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7`
 
 ### 架构模式
 
@@ -157,7 +178,7 @@
 ### 构建工具
 
 - **Gradle 9.0+** - 构建自动化
-- **AGP 8.13.0** - Android Gradle Plugin
+- **AGP 8.13.2** - Android Gradle Plugin
 - **Kotlin Compose Plugin** - `org.jetbrains.kotlin.plugin.compose`
 - **JDK 21** - 编译与打包推荐版本（JDK 27 的 `jlink` 处理 `android-36` 的 `core-for-system-modules.jar` 会失败）
 
@@ -219,13 +240,21 @@ jianyin/
 │   │   │   │   ├── BiliWebLoginActivity.kt       # B站网页登录页
 │   │   │   │   ├── AboutScreen.kt                # 关于页（GitHub 开发者信息）
 │   │   │   │   ├── CollectionDetailPages.kt      # 收藏详情页
-│   │   │   │   ├── HomeScreen.kt                 # 首页
+│   │   │   │   ├── HomeMochi.kt                   # 首页（mochi 版）
+│   │   │   │   ├── HomeScreen.kt                 # 首页（旧版，保留兜底逻辑）
 │   │   │   │   ├── LyricReveal.kt                # 歌词逐字显示组件（含光晕动画）
 │   │   │   │   ├── MainActivity.kt               # 主 Activity（应用入口）
 │   │   │   │   ├── MiniPlayer.kt                 # 迷你播放器组件
 │   │   │   │   ├── MyLibraryScreen.kt            # 音乐库页面
-│   │   │   │   ├── MyMusicScreenV2.kt            # 我的音乐页面 V2
-│   │   │   │   ├── OnboardingScreen.kt           # 引导页（含 Konfetti 彩纸特效）
+│   │   │   │   ├── MyMusicScreenV2.kt            # 我的音乐 / 资料库页面
+│   │   │   │   ├── LibraryMochi.kt               # 资料库（mochi 版）
+│   │   │   │   ├── SettingsMochi.kt              # 设置页（mochi 版，含二级页）
+│   │   │   │   ├── MochiDialogParts.kt           # mochi 弹窗合集（主题色 / 下载位置 / 备份等）
+│   │   │   │   ├── MochiScreenParts.kt           # mochi 页面公用件（配色映射、大图头、图标）
+│   │   │   │   ├── MochiMiniPlayer.kt            # mochi 迷你播放器
+│   │   │   │   ├── MochiPlayerDialogs.kt         # 全屏播放器弹窗（倍速 / 定时）
+│   │   │   │   ├── OnboardingScreen.kt           # 八步引导页（mochi 组件，含 Konfetti 彩纸特效）
+│   │   │   │   ├── OnboardingPrivacy.kt           # 隐私政策与用户协议全文 + 条款阅读页
 │   │   │   │   ├── SearchScreen.kt               # 搜索页面
 │   │   │   │   ├── SettingsDialogs.kt            # 全部设置弹窗（含淡入淡出）
 │   │   │   │   ├── Theme.kt                      # 主题定义
@@ -393,6 +422,27 @@ cd jianyin
 - 支持从本地文件导入音乐
 - 自动读取音频文件元数据（标题、艺术家、专辑封面）
 
+### 首次启动引导
+
+首次启动会依次走过八步，全部设置都能在之后于设置页修改：
+
+1. **欢迎** — 应用说明
+2. **登录网易云** — 引导内直接调起官方网页登录，登录后清单一并同步；也可以暂不登录
+3. **听感** — 播放 / 下载音质、播放器进度条样式
+4. **外观** — 明暗模式、配色来源与可选颜色
+5. **使用习惯** — 启动继续播放、保留列表、自动缓存、切歌淡入淡出
+6. **权限与目录** — 通知、存储、后台白名单、下载目录
+7. **隐私条款** — 隐私政策与用户协议全文，必须勾选同意才能继续
+8. **完成** — 汇总本次选择
+
+> 引导不支持跳过，也不支持手势翻页，只能逐页「继续 / 上一步」。
+
+调试时可用参数直接进入指定步骤（仅 Debug 包）：
+
+```bash
+adb shell am start -n com.qian.jianyin/.MainActivity --es onboarding 3   # 0–7 对应八步
+```
+
 ### 备份数据
 
 - 在设置中选择备份
@@ -419,10 +469,14 @@ cd jianyin
 
 ### 主题设置
 
-- 支持浅色/深色模式切换
-- 支持跟随系统主题
-- 支持 Material You 动态取色（根据壁纸生成主题色）
-- 支持自定义种子色
+设置 → 主题色，先选配色来源，再决定具体颜色：
+
+- **内置配色** — 选中后展开 8 支可选颜色（暖 / 冷 / 绿 / 紫各一档），挑一支立即生效
+- **壁纸取色** — 从当前系统壁纸提取主色（取色在 IO 线程完成，不卡界面）
+- **跟随专辑封面** — 全屏播放器与歌词页随当前封面实时变色
+- **明暗** — 跟随系统 / 浅色 / 深色
+
+引导页的外观步骤与设置页的弹窗是同一套逻辑、同一份色板。
 
 ## 开发指南
 
@@ -513,7 +567,20 @@ chore: 构建/工具相关
 
 ## 致谢
 
-感谢以下开源项目：
+### 特别感谢 mochi-compose
+
+界面的骨架几乎都来自 [mochi-compose](https://github.com/feice11/mochi-compose)（作者 [@feice11](https://github.com/feice11)，Apache-2.0）。
+
+它不是又一个 Material3 外壳，而是把 Material 3 Expressive 的配色与字阶、iOS 26 的几何与交互语言合到一起的一整套实现：G2 连续曲率圆角、可打断的弹簧动效、随手指形变的按压反馈、液态玻璃（AGSL 折射 / RenderEffect 高斯近似 / 纯色降级）、自适应触感与音效、以及自带导航栈与滚动边缘模糊的页面骨架。简音的列表、弹窗、标签栏、迷你播放器、设置页、专辑歌手页与这次的八步引导，全部是按它给的组件与约束重写的——包括「实心圆角图标跟随主题色」这种细节，库里也已经定好了。
+
+如果没有这个库，这个项目的界面大概率还停在 Material 的默认长相上。谢谢作者把它开源出来。
+
+配套使用到的东西一并致谢：
+
+- [mochi-icons](https://github.com/feice11/mochi-compose) — 随库提供的图标集，底层是 [Lucide](https://lucide.dev/) / [Ionicons](https://ionic.io/ionicons)（MIT），支持 Outline / Filled / Sharp 三种画法与光学归一
+- [androidx.capsule](https://github.com/Kyant0/AndroidCapsuleColorUtil)（Kyant0）— G2 连续圆角路径
+- [androidx.backdrop](https://github.com/Kyant0/AndroidLiquidGlass)（Kyant0）— 玻璃取样与模糊
+- [material-color-utilities](https://github.com/material-foundation/material-color-utilities) — Monet 配色算法
 
 ### 核心框架
 
@@ -535,6 +602,7 @@ chore: 构建/工具相关
 
 ### UI 效果
 
+- [mochi-compose](https://github.com/feice11/mochi-compose) - iOS 式 Compose 组件库（见上方特别感谢）
 - [Haze](https://github.com/chrisbanes/haze) - Compose 毛玻璃模糊效果库
 - [Konfetti](https://github.com/DionSegijn/Konfetti) - Compose 纸屑/彩纸粒子动画
 - [MaterialKolor](https://github.com/jordond/MaterialKolor) - Material You 动态取色库

@@ -219,7 +219,8 @@ internal val TermsDocument = PolicyDocument(
         PolicySection(
             title = "四、开源许可",
             points = listOf(
-                "本应用代码以 Apache License 2.0 发布，你可以阅读、修改、再分发，但需保留版权与许可声明。",
+                "本应用代码以 GNU General Public License v3.0 发布：你可以阅读、修改、再分发，" +
+                    "但再分发时需要同样以 GPL-3.0 开源，并保留版权与许可声明。",
                 "界面组件库 mochi-compose 采用 Apache License 2.0；图标集 Ionicons 采用 MIT 许可。",
                 "歌曲、专辑封面、歌词等内容的著作权归原权利人所有，本应用不主张任何权利。"
             )
