@@ -84,9 +84,12 @@ object DownloadManager {
         context: Context,
         song: Song,
         customUri: Uri? = null,
-        progressCallback: ((Float) -> Unit)? = null
+        progressCallback: ((Float) -> Unit)? = null,
+        cancellationToken: Int = DownloadCancellation.currentToken()
     ): Result<String> = withContext(Dispatchers.IO) {
+        var downloadedAudioUri: Uri? = null
         try {
+            DownloadCancellation.throwIfCancelled(cancellationToken)
             val validCustomUri = if (customUri != null && customUri.toString().isNotBlank()) {
                 customUri
             } else null
@@ -106,6 +109,7 @@ object DownloadManager {
                 } else {
                     throw Exception("无法获取B站音频流")
                 }
+                DownloadCancellation.throwIfCancelled(cancellationToken)
             }
 
             // 处理网易云歌曲
@@ -120,6 +124,7 @@ object DownloadManager {
                     throw Exception("无法获取网易云下载链接，请先登录")
                 }
                 neteaseLrc = fetchNeteaseBilingualLyric(song.id)
+                DownloadCancellation.throwIfCancelled(cancellationToken)
             }
 
             val audioFileName = "${sanitizeFileName(song.name)}-${sanitizeFileName(song.artist)}.mp3"
@@ -131,7 +136,11 @@ object DownloadManager {
                     if (song.pic.isNotEmpty()) {
                         try {
                             tempCoverFile = File.createTempFile("temp_cover_${song.id}", ".jpg", context.cacheDir)
-                            downloadFileToTemp(context, song.pic, tempCoverFile, false)
+                            downloadFileToTemp(context, song.pic, tempCoverFile, false, cancellationToken)
+                        } catch (e: DownloadCancelledException) {
+                            tempCoverFile?.delete()
+                            tempCoverFile = null
+                            throw e
                         } catch (e: Exception) {
                             Log.e("DownloadManager", "下载封面失败: ${e.message}")
                             tempCoverFile?.delete()
@@ -140,11 +149,21 @@ object DownloadManager {
                     }
 
                     // 下载音频文件
-                    downloadFileToUri(context, audioUrl, downloadDirUri, audioFileName, progressCallback, song.isBiliVideo)
+                    downloadFileToUri(
+                        context,
+                        audioUrl,
+                        downloadDirUri,
+                        audioFileName,
+                        progressCallback,
+                        song.isBiliVideo,
+                        cancellationToken
+                    )
+                    downloadedAudioUri = getFileUri(context, downloadDirUri, audioFileName)
                     results.add("音频文件")
 
                     // 将歌词和封面嵌入到MP3文件中
-                    val audioFileUri = getFileUri(context, downloadDirUri, audioFileName)
+                    DownloadCancellation.throwIfCancelled(cancellationToken)
+                    val audioFileUri = downloadedAudioUri
                     val lrcContent = neteaseLrc ?: song.lrc
 
                     if (audioFileUri != null) {
@@ -161,8 +180,16 @@ object DownloadManager {
                 results.add("文件已存在")
             }
 
+            DownloadCancellation.throwIfCancelled(cancellationToken)
+            getLocalSongUri(context, song)?.let { uri ->
+                DownloadedSongsStore.recordDownloaded(context, song, uri)
+            }
+
             Result.success("下载完成: ${results.joinToString(", ")}")
         } catch (e: Exception) {
+            if (e is DownloadCancelledException) {
+                downloadedAudioUri?.let { deletePartialFile(context, it) }
+            }
             Result.failure(e)
         }
     }
@@ -174,9 +201,11 @@ object DownloadManager {
         context: Context,
         songs: List<Song>,
         customUri: Uri? = null,
-        progressCallback: ((Int, Int, String, Float) -> Unit)? = null
+        progressCallback: ((Int, Int, String, Float) -> Unit)? = null,
+        cancellationToken: Int = DownloadCancellation.currentToken()
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         try {
+            DownloadCancellation.throwIfCancelled(cancellationToken)
             val results = mutableListOf<String>()
 
             val validCustomUri = if (customUri != null && customUri.toString().isNotBlank()) {
@@ -184,15 +213,20 @@ object DownloadManager {
             } else null
 
             for ((index, song) in songs.withIndex()) {
+                DownloadCancellation.throwIfCancelled(cancellationToken)
                 progressCallback?.invoke(index, songs.size, song.name, 0f)
 
                 val songResult = downloadSong(
-                    context,
-                    song,
-                    validCustomUri
-                ) { progress ->
-                    progressCallback?.invoke(index, songs.size, song.name, progress)
-                }
+                    context = context,
+                    song = song,
+                    customUri = validCustomUri,
+                    progressCallback = { progress ->
+                        progressCallback?.invoke(index, songs.size, song.name, progress)
+                    },
+                    cancellationToken = cancellationToken
+                )
+
+                DownloadCancellation.throwIfCancelled(cancellationToken)
 
                 if (songResult.isSuccess) {
                     results.add(songResult.getOrThrow())
@@ -419,7 +453,15 @@ object DownloadManager {
 
     // ======================== 文件操作 ========================
 
-    private suspend fun downloadFileToUri(context: Context, url: String, parentDirUri: Uri, fileName: String, progressCallback: ((Float) -> Unit)? = null, isBiliStream: Boolean = false) {
+    private suspend fun downloadFileToUri(
+        context: Context,
+        url: String,
+        parentDirUri: Uri,
+        fileName: String,
+        progressCallback: ((Float) -> Unit)? = null,
+        isBiliStream: Boolean = false,
+        cancellationToken: Int
+    ) {
         val requestBuilder = Request.Builder().url(url)
 
         if (isBiliStream) {
@@ -438,32 +480,51 @@ object DownloadManager {
         }
 
         val request = requestBuilder.build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("下载失败: ${response.code}")
+        val call = client.newCall(request)
+        DownloadCancellation.attach(call, cancellationToken)
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw Exception("下载失败: ${response.code}")
 
-            val totalSize = response.body?.contentLength() ?: 0
-            var downloadedSize = 0L
+                val totalSize = response.body?.contentLength() ?: 0
+                var downloadedSize = 0L
 
-            val fileUri = createFile(context, parentDirUri, fileName)
+                val fileUri = createFile(context, parentDirUri, fileName)
 
-            response.body?.byteStream()?.use { input ->
-                context.contentResolver.openOutputStream(fileUri)?.use { output ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        downloadedSize += bytesRead
-                        if (totalSize > 0) {
-                            val progress = downloadedSize.toFloat() / totalSize
-                            progressCallback?.invoke(progress)
-                        }
+                try {
+                    response.body?.byteStream()?.use { input ->
+                        context.contentResolver.openOutputStream(fileUri)?.use { output ->
+                            val buffer = ByteArray(8192)
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                DownloadCancellation.throwIfCancelled(cancellationToken)
+                                output.write(buffer, 0, bytesRead)
+                                downloadedSize += bytesRead
+                                if (totalSize > 0) {
+                                    val progress = downloadedSize.toFloat() / totalSize
+                                    progressCallback?.invoke(progress)
+                                }
+                            }
+                        } ?: throw Exception("无法创建输出流")
                     }
-                } ?: throw Exception("无法创建输出流")
+                    DownloadCancellation.throwIfCancelled(cancellationToken)
+                } catch (e: Exception) {
+                    deletePartialFile(context, fileUri)
+                    throw e
+                }
             }
+        } finally {
+            DownloadCancellation.detach(call)
         }
     }
 
-    private suspend fun downloadFileToTemp(context: Context, url: String, tempFile: File, isBiliStream: Boolean) {
+    private suspend fun downloadFileToTemp(
+        context: Context,
+        url: String,
+        tempFile: File,
+        isBiliStream: Boolean,
+        cancellationToken: Int
+    ) {
         val requestBuilder = Request.Builder().url(url)
 
         if (isBiliStream) {
@@ -482,13 +543,32 @@ object DownloadManager {
         }
 
         val request = requestBuilder.build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("下载失败: ${response.code}")
-            response.body?.byteStream()?.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output)
+        val call = client.newCall(request)
+        DownloadCancellation.attach(call, cancellationToken)
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw Exception("下载失败: ${response.code}")
+                response.body?.byteStream()?.use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            DownloadCancellation.throwIfCancelled(cancellationToken)
+                            output.write(buffer, 0, bytesRead)
+                        }
+                    }
                 }
             }
+        } finally {
+            DownloadCancellation.detach(call)
+        }
+    }
+
+    private fun deletePartialFile(context: Context, uri: Uri) {
+        if (uri.scheme == "file") {
+            uri.path?.let(::File)?.delete()
+        } else {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
         }
     }
 

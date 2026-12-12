@@ -13,6 +13,7 @@ import com.qian.jianyin.netease.NeteaseAlbumSummary
 import com.qian.jianyin.netease.NeteaseArtistDetail
 import com.qian.jianyin.netease.NeteasePlaylistResult
 import com.qian.jianyin.netease.NeteaseSongSearchResult
+import com.qian.jianyin.netease.auth.validateAndSanitizeNeteaseCookies
 import com.qian.jianyin.netease.data.auth.NeteaseCookieRepository
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +23,14 @@ object NeteaseApiService {
     private val client = NeteaseClient()
     private var cookieRepository: NeteaseCookieRepository? = null
     private var appContext: Context? = null
+    private var pendingPhoneAuth: PendingPhoneAuth? = null
+
+    private data class PendingPhoneAuth(
+        val phone: String,
+        val countryCode: String,
+        val client: NeteasePhoneAuthClient,
+        val createdAt: Long
+    )
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -36,13 +45,108 @@ object NeteaseApiService {
         get() = client.hasLogin()
 
     fun setCookies(cookies: Map<String, String>): Boolean {
-        val ok = cookieRepository?.saveCookies(cookies) ?: false
+        val sanitized = validateAndSanitizeNeteaseCookies(cookies).sanitizedCookies
+        val ok = cookieRepository?.saveCookies(sanitized) ?: false
         if (ok) {
-            client.setPersistedCookies(cookies)
+            client.setPersistedCookies(sanitized)
         } else {
             android.util.Log.w("NeteaseApi", "setCookies: 验证失败，未保存")
         }
         return ok
+    }
+
+    /**
+     * 把浏览器里复制的 Cookie 头解析成键值表。
+     * 兼容 `Cookie:` 前缀、换行分隔、值两端的引号。
+     */
+    fun parseCookieHeader(rawCookie: String): Map<String, String> {
+        val normalized = rawCookie.trim()
+            .removePrefix("Cookie:")
+            .removePrefix("cookie:")
+            .replace('\r', '\n')
+        return normalized
+            .split(';', '\n')
+            .mapNotNull { part ->
+                val index = part.indexOf('=')
+                if (index <= 0) return@mapNotNull null
+                val key = part.substring(0, index).trim()
+                val value = part.substring(index + 1).trim().removeSurrounding("\"")
+                if (key.isBlank() || value.isBlank()) null else key to value
+            }
+            .toMap()
+    }
+
+    /**
+     * 用临时客户端请求网易云账号接口，确认 MUSIC_U 仍然有效。
+     * 只在保存前调用；不会污染当前登录态。
+     */
+    fun validateCookies(cookies: Map<String, String>): Boolean {
+        val sanitized = validateAndSanitizeNeteaseCookies(cookies).sanitizedCookies
+        if (sanitized["MUSIC_U"].isNullOrBlank()) return false
+        return runCatching {
+            val probe = NeteaseClient()
+            probe.setPersistedCookies(sanitized)
+            val root = JSONObject(probe.getCurrentUserAccount())
+            val profile = root.optJSONObject("profile")
+            root.optInt("code", -1) == 200 && (profile?.optLong("userId", 0L) ?: 0L) > 0L
+        }.getOrElse { error ->
+            android.util.Log.w("NeteaseApi", "Cookie 验证失败: ${error.message}")
+            false
+        }
+    }
+
+    /** 手动 Cookie 登录：先联网校验，再写入加密存储。 */
+    suspend fun loginByCookie(rawCookie: String): Boolean = withContext(Dispatchers.IO) {
+        val cookies = parseCookieHeader(rawCookie)
+        if (!validateCookies(cookies)) return@withContext false
+        setCookies(cookies)
+    }
+
+    /** 发送短信验证码；成功返回 null，失败返回可展示的错误文案。 */
+    suspend fun sendLoginCode(phone: String, countryCode: String = "86"): String? =
+        withContext(Dispatchers.IO) {
+            val authClient = NeteasePhoneAuthClient()
+            runCatching { authClient.sendCode(phone, countryCode) }.fold(
+                onSuccess = {
+                    pendingPhoneAuth = PendingPhoneAuth(
+                        phone = phone,
+                        countryCode = countryCode,
+                        client = authClient,
+                        createdAt = System.currentTimeMillis()
+                    )
+                    null
+                },
+                onFailure = { error ->
+                    android.util.Log.w("NeteaseApi", "发送验证码失败: ${error.message}")
+                    error.message ?: "验证码发送失败"
+                }
+            )
+        }
+
+    /** 手机号 + 短信验证码登录。验证码有效期按 10 分钟复用发送时的会话。 */
+    suspend fun loginByPhoneCode(
+        phone: String,
+        code: String,
+        countryCode: String = "86"
+    ): Boolean = withContext(Dispatchers.IO) {
+        val pending = pendingPhoneAuth
+        val authClient = pending
+            ?.takeIf {
+                it.phone == phone &&
+                    it.countryCode == countryCode &&
+                    System.currentTimeMillis() - it.createdAt <= 10 * 60 * 1000L
+            }
+            ?.client
+            ?: NeteasePhoneAuthClient()
+        val cookies = runCatching { authClient.login(phone, code, countryCode) }
+            .getOrElse { error ->
+                android.util.Log.w("NeteaseApi", "验证码登录失败: ${error.message}")
+                return@withContext false
+            }
+        if (!validateCookies(cookies)) return@withContext false
+        val ok = setCookies(cookies)
+        if (ok) pendingPhoneAuth = null
+        ok
     }
 
     fun getCookies(): Map<String, String> {

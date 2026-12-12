@@ -246,7 +246,7 @@ private fun ArtistScaffold(
                                 .takeIf { it.isNotBlank() },
                             onClick = { vm.playNeteaseSong(song, songs) },
                             leadingStyle = MochiListLeadingStyle.Tile,
-                            leading = { MochiCover(url = song.pic, size = 38.dp, corner = 9.dp) },
+                            leading = { MochiSongCover(song = song, size = 38.dp, corner = 9.dp) },
                             trailing = if (playing) {
                                 { PlayingBars(color = MochiTheme.colorScheme.primary) }
                             } else null

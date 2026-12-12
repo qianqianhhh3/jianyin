@@ -6,7 +6,7 @@
 
 **一个现代化的多平台音乐播放器**
 
-[![Version](https://img.shields.io/badge/版本-6.1.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
+[![Version](https://img.shields.io/badge/版本-6.1.1-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
@@ -111,9 +111,9 @@
 
 ### 媒体播放
 
-- **Media3 ExoPlayer** - `androidx.media3:media3-exoplayer:1.3.0` 媒体播放引擎
-- **Media3 Session** - `androidx.media3:media3-session:1.3.0` 媒体会话管理
-- **Media3 UI** - `androidx.media3:media3-ui:1.3.0` 播放器 UI 组件
+- **Media3 ExoPlayer** - `androidx.media3:media3-exoplayer:1.11.1` 媒体播放引擎
+- **Media3 Session** - `androidx.media3:media3-session:1.11.1` 媒体会话管理
+- **Media3 UI** - `androidx.media3:media3-ui:1.11.1` 播放器 UI 组件
 - **AndroidX Media** - `androidx.media:media:1.7.0`
 - **音量包络** - 自研 `AudioFader`，基于时间驱动的等功率渐变为播放/暂停、切歌、焦点变化提供统一音量控制
 

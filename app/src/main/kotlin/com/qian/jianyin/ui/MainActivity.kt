@@ -1,8 +1,5 @@
 package com.qian.jianyin
 
-import com.qian.jianyin.ui.components.CirroPageStack
-import com.qian.jianyin.ui.components.cirroPage
-
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.rememberMochiNavigator
 
@@ -22,7 +19,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -76,6 +73,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +99,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -112,7 +109,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,12 +137,12 @@ import com.qian.jianyin.OnboardingManager
 import com.qian.jianyin.OnboardingScreen
 import com.qian.jianyin.PermissionCheck
 import com.qian.jianyin.PermissionManager
+import com.qian.jianyin.PlaybackNotificationPermissionCheck
 import com.qian.jianyin.PlaybackSettingsStore
 import com.qian.jianyin.PlaylistDataStore
 import com.qian.jianyin.PlaylistQueueItem
 import com.qian.jianyin.PlaylistSyncManager
 import com.qian.jianyin.ProgressBarStyle
-import com.qian.jianyin.R
 import com.qian.jianyin.SongSource
 import com.qian.jianyin.UserSyncedPlaylist
 import com.qian.jianyin.VersionChecker
@@ -161,8 +157,11 @@ import com.qian.jianyin.playback.AudioPlaybackService
 import com.qian.jianyin.playback.DesktopLyricService
 import com.qian.jianyin.playback.DesktopLyricSettings
 import com.qian.jianyin.ui.JianYinTheme
+import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.CirroPlayerMotion
 import com.qian.jianyin.ui.components.MorphingPlayPauseButton
+import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
+import com.qian.jianyin.ui.components.rememberCoverPainterCache
 import com.qian.jianyin.ui.shapes.PlayButtonShape
 import com.qian.jianyin.ui.view.ShaderBackground
 import com.qian.jianyin.util.VibrationManager
@@ -197,11 +196,6 @@ import ui.feice.mochi.theme.defaultTextStyles
 
 
 
-
-private fun getRandomPlaceholderId(): Int {
-    val ids = listOf(R.drawable.miku_1, R.drawable.miku_2, R.drawable.miku_3, R.drawable.miku_4, R.drawable.miku_5, R.drawable.miku_6, R.drawable.miku_7, R.drawable.miku_8, R.drawable.miku_9)
-    return ids.random()
-}
 
 @UnstableApi
 
@@ -280,6 +274,11 @@ class MainActivity : ComponentActivity() {
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                moveTaskToBack(true)
+            }
+        })
         enableEdgeToEdge()
 
         // 记录应用启动（用户统计）
@@ -836,13 +835,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * 返回键：不拦截，让系统播放回家的预见式返回动画后回到后台
-     * 前提：无其他 OnBackPressedCallback 启用时才会走到这里
-     */
-    override fun onBackPressed() {
-        moveTaskToBack(true)
-    }
 }
 
 /**
@@ -1298,12 +1290,14 @@ private fun QueuePageRow(
                 .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
         ) {
+            val coverPlaceholder = rememberCoverPlaceholderPainter()
             AsyncImage(
                 model = song.pic,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                error = painterResource(id = getRandomPlaceholderId())
+                placeholder = coverPlaceholder,
+                error = coverPlaceholder
             )
             if (isCurrent) {
                 // 播放跳动条叠加在封面右下角
@@ -1551,105 +1545,6 @@ private fun WavyProgressSlider(vm: MusicViewModel) {
 }
 
 /**
- * 直线波浪进度条组件
- * 基于默认样式，播放后的部分显示波浪效果
- * @param progress 进度值 (0f-1f)
- * @param modifier 修饰符
- * @param waveColor 波浪颜色
- * @param trackColor 轨道颜色
- * @param waveStrokeWidth 波浪笔触宽度
- * @param trackStrokeWidth 轨道笔触宽度
- */
-@Composable
-fun LinearWavyProgressIndicator(
-    progress: Float,
-    modifier: Modifier = Modifier,
-    waveColor: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    waveStrokeWidth: Dp = 4.dp,
-    trackStrokeWidth: Dp = 4.dp
-) {
-    // 复用 Path 对象，避免重组时的重建导致内存抖动
-    val wavePath = remember { Path() }
-
-    val density = LocalDensity.current
-    // 将 Dp 转为 Px
-    val waveStrokeWidthPx = with(density) { waveStrokeWidth.toPx() }
-
-    Box(modifier = modifier) {
-        // 基础进度条（轨道）
-        LinearProgressIndicator(
-            progress = { 1f },
-            color = trackColor,
-            trackColor = trackColor,
-            modifier = Modifier.fillMaxWidth().height(4.dp)
-        )
-        
-        // 波浪效果（播放后的部分）
-        Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
-            val width = size.width
-            val height = size.height
-            val centerY = height / 2f
-            
-            // 波浪参数
-            val waveHeight = 3.dp.toPx()
-            val waveLength = 15.dp.toPx()
-            
-            // --- 绘制波浪 --- 
-            wavePath.rewind()
-            val waveEndX = width * progress
-            
-            // 生成波浪路径
-            for (x in 0..waveEndX.toInt() step 2) {
-                val y = centerY + waveHeight * sin((x / waveLength) * 2 * Math.PI).toFloat()
-                if (x == 0) {
-                    wavePath.moveTo(x.toFloat(), y)
-                } else {
-                    wavePath.lineTo(x.toFloat(), y)
-                }
-            }
-            drawPath(
-                path = wavePath,
-                color = waveColor,
-                style = Stroke(width = waveStrokeWidthPx, cap = StrokeCap.Round)
-            )
-        }
-    }
-}
-
-/**
- * 单选按钮行组件
- * 用于在弹窗中显示单选选项
- * @param text 选项文本
- * @param selected 是否选中
- * @param onSelect 选中回调
- */
-@Composable
-fun RadioButtonRow(text: String, selected: Boolean, onSelect: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onSelect() }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = onSelect,
-            colors = RadioButtonDefaults.colors(
-                selectedColor = MaterialTheme.colorScheme.primary
-            )
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = text,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-/**
  * 主界面框架
  * 包含底部导航栏和页面切换逻辑
  * @param vm 音乐视图模型
@@ -1657,20 +1552,9 @@ fun RadioButtonRow(text: String, selected: Boolean, onSelect: () -> Unit) {
 @OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
 fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
-    // 专辑 / 歌手页的层级栈：歌手页里点专辑会继续入栈，返回逐层退出
-    val collectionStack = remember { mutableStateListOf<CollectionTarget>() }
-
     // 层级照设置页那套：MochiNavHost 的根路由就是主界面本身（有内容、滚动照常），
     // 专辑 / 歌手页是它上面推入的子路由，侧推、底页压暗、预见性返回、边缘侧滑都用库里那一份实现
-    val collectionNav = rememberMochiNavigator(CollectionRootRoute)
-
-    // nav 是权威栈，collectionStack 跟着它走（外部还按 collectionStack 判断层级）
-    LaunchedEffect(collectionNav.backStack.size) {
-        collectionStack.clear()
-        collectionNav.backStack.drop(1)
-            .mapNotNull { it.toCollectionTarget() }
-            .forEach { collectionStack.add(it) }
-    }
+    val collectionNav = rememberMochiNavigator(AppRoutes.CollectionRoot)
 
     // TODO 临时调试入口：adb shell am start -n com.qian.jianyin/.ui.MainActivity --es mochi_artist <id>
     if (com.qian.jianyin.BuildConfig.DEBUG) {
@@ -1679,7 +1563,7 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
             val debugIntent = (debugContext as? android.app.Activity)?.intent
             val artistId = debugIntent?.getStringExtra("mochi_artist")
             val albumId = debugIntent?.getStringExtra("mochi_album")
-            if (collectionStack.isEmpty()) {
+            if (collectionNav.backStack.size == 1) {
                 when {
                     !artistId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
                     !albumId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Album(albumId).toRoute())
@@ -1688,21 +1572,13 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
         }
     }
 
-    var selectedItem by remember { mutableIntStateOf(0) }
+    var selectedItem by rememberSaveable { mutableIntStateOf(0) }
     var refreshPlaylistTrigger by remember { mutableIntStateOf(0) }
-    // 首页里推入了多少层子页（歌单详情 / 听歌统计）：>1 时底栏收起来
-    var homeStackDepth by remember { mutableIntStateOf(1) }
     // 当前页面注册的「定位到正在播放」动作（歌单详情用）：非空时迷你播放器旁边长出定位按钮
     val locatePlayingAction = remember { mutableStateOf<(() -> Unit)?>(null) }
     
-    // 根级不拦截返回 — 动画由覆写 onBackPressed() 配合系统自然播回家动画
+    // 根级不主动拦截返回；二级页/菜单的 callback 优先，没人处理时由 Activity 兜底回后台
     
-    val navItems = listOf(
-        NavItem("首页", Icons.Filled.Home, Icons.Outlined.Home),
-        NavItem("搜索", Icons.Filled.Search, Icons.Outlined.Search),
-        NavItem("我的", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
-    )
-
     // 底栏标签项：mochi 的 MochiTabItem，选中用实心图标
     val mochiTabs = remember {
         persistentListOf(
@@ -1732,11 +1608,8 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
 
     // 创建 HazeState
     val hazeState = remember { HazeState() }
+    var playerVisible by rememberSaveable { mutableStateOf(false) }
 
-    val playerVisible = vm.isPlayerSheetVisible.value
-
-    // 大播放器：照 Cirro 页面栈的呈现 —— 播放器整幅从下面推上来，主界面同时缩到 0.92、往下让一点、压暗，
-    // 关掉时原样弹回。底栏一直在原位，和迷你播放器连成一体，不会出现两套动画各走各的断层
     @Composable
     fun MainContent() {
     CirroPlayerMotion(
@@ -1749,7 +1622,7 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             // 底栏一直显示：歌单详情、听歌统计压在上面时它也留着（迷你播放器跟着走），
-            // 只有大播放器会把整层缩小压暗（见 CirroPlayerMotion）
+            // 大播放器由 CirroPlayerMotion 把整层缩小压暗
             run {
                 // 胶囊标签栏：仅图标，仅选中项显示标签；迷你播放器挂在它自己的附件条上
                 // 底栏后面垫一层向上渐隐的底，内容滚到底时不和胶囊、附件条打架
@@ -1780,7 +1653,14 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         behavior = MochiTabBarDefaults.iconOnlyBehavior(selectedLabelOnly = true),
                         accessory = if (currentSong != null) {
-                            { inline -> MochiAccessoryRow(vm, inline, locatePlayingAction.value) }
+                            { inline ->
+                                MochiAccessoryRow(
+                                    vm = vm,
+                                    inline = inline,
+                                    locateToPlaying = locatePlayingAction.value,
+                                    onOpenPlayer = { playerVisible = true }
+                                )
+                            }
                         } else null
                     )
                         }
@@ -1816,7 +1696,6 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
                     0 -> HomeScreen(
                         vm = vm,
                         innerPadding = innerPadding,
-                        onStackDepthChange = { homeStackDepth = it },
                         onLocateActionChange = { locatePlayingAction.value = it }
                     )
                     1 -> RecommendMochiPage(
@@ -1835,33 +1714,27 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
             }
         }
     }
-
         },
         player = {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                ) { /* 播放器层独占指针，避免落到下层页面 */ }
-        ) {
-            FullPlayerScreen(
-                vm = vm,
-                refreshPlaylistTrigger = {
-                    // 触发歌单数据刷新
-                    refreshPlaylistTrigger++
-                },
-                onOpenCollection = { target -> collectionNav.push(target.toRoute()) }
-            )
-        }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) { /* 播放器层独占指针，避免落到下层页面 */ }
+            ) {
+                FullPlayerScreen(
+                    vm = vm,
+                    isVisible = playerVisible,
+                    closePlayerEnabled = !collectionNav.canPop,
+                    onClosePlayer = { playerVisible = false },
+                    refreshPlaylistTrigger = { refreshPlaylistTrigger++ },
+                    onOpenCollection = { target -> collectionNav.push(target.toRoute()) }
+                )
+            }
         }
     )
-
-        // 只有没推入子页时，播放器才抢返回键；推了专辑 / 歌手页就由 MochiNavHost 退页面
-        BackHandler(enabled = !collectionNav.canPop && vm.isPlayerSheetVisible.value) {
-            vm.isPlayerSheetVisible.value = false
-        }
     }
 
     MochiNavHost(
@@ -1870,19 +1743,19 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
         predictiveBack = true
     ) { route ->
         when {
-            route == CollectionRootRoute -> MainContent()
+            route == AppRoutes.CollectionRoot -> MainContent()
             else -> route.toCollectionTarget()?.let { target ->
                 CollectionDetailPage(
                     target = target,
                     vm = vm,
                     onBack = { collectionNav.pop() },
                     onOpenAlbum = { albumId ->
-                        if (collectionNav.backStack.size <= CollectionMaxDepth) {
+                        if (collectionNav.backStack.size < CollectionMaxDepth) {
                             collectionNav.push(CollectionTarget.Album(albumId).toRoute())
                         }
                     },
                     onOpenArtist = { artistId ->
-                        if (collectionNav.backStack.size <= CollectionMaxDepth) {
+                        if (collectionNav.backStack.size < CollectionMaxDepth) {
                             collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
                         }
                     }
@@ -1894,7 +1767,9 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
 
     // 下载进度弹窗
     DownloadProgressDialog(
-        isVisible = DownloadStateManager.isDownloading || DownloadStateManager.errorMessage.isNotEmpty(),
+        isVisible = DownloadStateManager.isDownloading ||
+            DownloadStateManager.isCancelled ||
+            DownloadStateManager.errorMessage.isNotEmpty(),
         onDismissRequest = {
             DownloadStateManager.resetState()
         }
@@ -1902,70 +1777,7 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
     
     // 权限检查
     PermissionCheck()
-}
-
-/**
- * 迷你播放器栏
- * 显示在底部导航栏上方的小型播放器控件
- * @param vm 音乐视图模型
- */
-@Composable
-fun MiniPlayerBar(vm: MusicViewModel) {
-    val context = LocalContext.current
-    val song = vm.currentSong.value ?: return
-    Surface(
-        tonalElevation = 8.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { vm.isPlayerSheetVisible.value = true }
-    ) {
-        Column {
-            LinearProgressIndicator(
-                progress = { (vm.currentPosition.longValue.toFloat() / vm.totalDuration.longValue.coerceAtLeast(1L)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.Transparent
-            )
-            Row(Modifier.padding(8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = song.pic, 
-                    contentDescription = null, 
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), 
-                    contentScale = ContentScale.Crop,
-                    error = painterResource(id = getRandomPlaceholderId())
-                )
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(song.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, fontWeight = FontWeight.Bold)
-                    Text(song.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { vm.previousSong(); VibrationManager.mediumTap(context) }) {
-                    MochiIcon(
-                        name = "play-skip-back",
-                        tint = LocalContentColor.current,
-                        size = 24.dp
-                    )
-                }
-                IconButton(onClick = { vm.togglePlay(); VibrationManager.lightTap(context) }) {
-                    val playing = vm.isPlaying.value
-                    MochiIcon(
-                        name = if (playing) "pause" else "play",
-                        contentDescription = if (playing) "暂停" else "播放",
-                        tint = LocalContentColor.current,
-                        size = 24.dp
-                    )
-                }
-                IconButton(onClick = { vm.nextSong(); VibrationManager.mediumTap(context) }) {
-                    MochiIcon(
-                        name = "play-skip-forward",
-                        tint = LocalContentColor.current,
-                        size = 24.dp
-                    )
-                }
-            }
-        }
-    }
+    PlaybackNotificationPermissionCheck(vm)
 }
 
 /**
@@ -2082,80 +1894,6 @@ private fun PillActionButton(
 }
 
 /**
- * 更多选项面板的列表行
- * 参考 Cirro 的菜单行：56dp 行高、24dp 图标、主文本 + 可选副文本，无硬分隔线
- */
-@Composable
-private fun MusicMenuRow(
-    title: String,
-    onClick: () -> Unit,
-    icon: ImageVector? = null,
-    painter: Painter? = null,
-    leading: (@Composable () -> Unit)? = null,
-    titleColor: Color = MaterialTheme.colorScheme.onSurface,
-    subtitle: String? = null,
-    enabled: Boolean = true,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    val contentAlpha = if (enabled) 1f else 0.38f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        when {
-            leading != null -> leading()
-            painter != null -> Icon(
-                painter = painter,
-                contentDescription = null,
-                tint = titleColor.copy(alpha = contentAlpha),
-                modifier = Modifier.size(24.dp)
-            )
-            icon != null -> Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = titleColor.copy(alpha = contentAlpha),
-                modifier = Modifier.size(24.dp)
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                color = titleColor.copy(alpha = contentAlpha),
-                style = MaterialTheme.typography.bodyLarge
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        trailing?.invoke()
-    }
-}
-
-/** 菜单分组之间的细分隔线 */
-@Composable
-private fun MusicMenuDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    )
-}
-
-/**
  * 全屏播放器界面
  * 显示完整播放器界面，包含封面、歌词、控制按钮等
  * @param vm 音乐视图模型
@@ -2164,6 +1902,9 @@ private fun MusicMenuDivider() {
 @Composable
 fun FullPlayerScreen(
     vm: MusicViewModel,
+    isVisible: Boolean = true,
+    closePlayerEnabled: Boolean = false,
+    onClosePlayer: () -> Unit = {},
     refreshPlaylistTrigger: (() -> Unit)? = null,
     onOpenCollection: (CollectionTarget) -> Unit = {}
 ) {
@@ -2215,8 +1956,8 @@ fun FullPlayerScreen(
         }
     }
     
-    // 更多菜单和播放队列：PredictiveBackHandler，手势滑动时展示动画预览
-    PredictiveBackHandler(enabled = showMoreMenu || showQueue) { progress: Flow<BackEventCompat> ->
+    // 更多菜单和播放队列：先关面板，不退出播放器页
+    PredictiveBackHandler(enabled = isVisible && (showMoreMenu || showQueue)) { progress: Flow<BackEventCompat> ->
         try {
             progress.collect { /* system preview */ }
             if (showMoreMenu) {
@@ -2224,6 +1965,15 @@ fun FullPlayerScreen(
             } else if (showQueue) {
                 showQueue = false
             }
+        } catch (_: CancellationException) { }
+    }
+    // 播放器是覆盖层，只在可见时抢占二级页面的 predictive back；关闭后立刻让出返回键
+    PredictiveBackHandler(
+        enabled = isVisible && closePlayerEnabled && !showMoreMenu && !showQueue
+    ) { progress: Flow<BackEventCompat> ->
+        try {
+            progress.collect { /* system preview */ }
+            onClosePlayer()
         } catch (_: CancellationException) { }
     }
     // 倍速 / 播放模式弹窗的返回键由 MochiDialog 自己接管（默认 dismissOnBack），这里不再重复注册 BackHandler
@@ -2281,6 +2031,10 @@ fun FullPlayerScreen(
         )
 
         SharedTransitionLayout {
+            val coverShape = MochiRoundedRectangle(24.dp)
+            val compactCoverShape = MochiRoundedRectangle(8.dp)
+            val coverPlaceholder = rememberCoverPlaceholderPainter()
+            val coverPainterCache = rememberCoverPainterCache()
             // 封面模式收窄左右边距，让封面更饱满；歌词模式保持 24dp 阅读边距
             Column(
                 Modifier
@@ -2339,18 +2093,19 @@ fun FullPlayerScreen(
                                                 .size(40.dp)
                                                 .sharedElement(
                                                     rememberSharedContentState(key = "fullscreen_cover"),
-                                                    animatedVisibilityScope = this@AnimatedContent
+                                                    animatedVisibilityScope = this@AnimatedContent,
+                                                    clipInOverlayDuringTransition = OverlayClip(compactCoverShape)
                                                 )
-                                                .clip(RoundedCornerShape(8.dp)),
-                                            shape = RoundedCornerShape(8.dp),
+                                                .clip(compactCoverShape),
+                                            shape = compactCoverShape,
                                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                                         ) {
-                                            AsyncImage(
-                                                model = song.pic,
-                                                contentDescription = null,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop,
-                                                error = painterResource(id = getRandomPlaceholderId())
+                                            CrossfadeCover(
+                                                url = song.pic,
+                                                placeholder = coverPlaceholder,
+                                                cache = coverPainterCache,
+                                                modifier = Modifier.fillMaxSize().clip(compactCoverShape),
+                                                contentScale = ContentScale.Crop
                                             )
                                         }
                                         Column(modifier = Modifier.padding(start = 8.dp)) {
@@ -2442,23 +2197,25 @@ fun FullPlayerScreen(
                                             .size(coverSide)
                                             .sharedElement(
                                                 rememberSharedContentState(key = "fullscreen_cover"),
-                                                animatedVisibilityScope = this@AnimatedContent
+                                                animatedVisibilityScope = this@AnimatedContent,
+                                                clipInOverlayDuringTransition = OverlayClip(coverShape)
                                             )
-                                            .clip(RoundedCornerShape(24.dp)),
-                                        shape = RoundedCornerShape(24.dp),
+                                            .clip(coverShape),
+                                        shape = coverShape,
                                         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
                                     ) {
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            // 换歌时封面交叉淡入，避免硬切
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(song.pic)
-                                                    .crossfade(300)
-                                                    .build(),
-                                                contentDescription = null,
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(coverShape)
+                                        ) {
+                                            // 新图解码完成后再和旧图交叉淡入，加载期间继续显示上一张
+                                            CrossfadeCover(
+                                                url = song.pic,
+                                                placeholder = coverPlaceholder,
+                                                cache = coverPainterCache,
                                                 modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop,
-                                                error = painterResource(id = getRandomPlaceholderId())
+                                                contentScale = ContentScale.Crop
                                             )
                                             // 分p视频胶囊标识
                                             if (song.isPartOfMultiPage && song.pageCount > 1) {
@@ -2902,26 +2659,39 @@ fun FullPlayerScreen(
                                     title = if (isDownloading) "下载中…" else "下载歌曲",
                                     onClick = {
                                         if (!isDownloading) {
+                                            val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+                                                DownloadSettingsStore.getCustomUri(context)
+                                            } else {
+                                                null
+                                            }
+                                            if (!PermissionManager.ensureDownloadStorage(context, customUri)) {
+                                                showMoreMenu = false
+                                                return@MochiListRow
+                                            }
                                             isDownloading = true
                                             DownloadStateManager.startDownload(1)
                                             DownloadStateManager.updateCurrentSong(0, song.name)
                                             scope.launch {
-                                                val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                                                    DownloadSettingsStore.getCustomUri(context)
-                                                } else {
-                                                    null
-                                                }
-                                                DownloadManager.downloadSong(context, song, customUri) {
-                                                    DownloadStateManager.updateProgress(it)
-                                                }
+                                                DownloadManager.downloadSong(
+                                                    context = context,
+                                                    song = song,
+                                                    customUri = customUri,
+                                                    progressCallback = { progress ->
+                                                        DownloadStateManager.updateProgress(progress)
+                                                    }
+                                                )
                                                     .onSuccess {
                                                         Toast.makeText(context, "下载完成: ${song.name}", Toast.LENGTH_LONG).show()
                                                         DownloadStateManager.downloadComplete()
                                                         VibrationManager.success(context)
                                                     }
                                                     .onFailure { e ->
-                                                        Toast.makeText(context, "下载失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                                        DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                                                        if (DownloadStateManager.isCancelled) {
+                                                            DownloadStateManager.downloadCancelled()
+                                                        } else {
+                                                            Toast.makeText(context, "下载失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                            DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                                                        }
                                                     }
                                                 isDownloading = false
                                             }
@@ -3145,6 +2915,7 @@ fun FullPlayerScreen(
                                 headlineContent = { Text(targetPlaylist.name) },
                                 supportingContent = { Text("${targetPlaylist.songs.size} 首歌曲") },
                                 leadingContent = {
+                                    val coverPlaceholder = rememberCoverPlaceholderPainter()
                                     val cover = targetPlaylist.coverPic.ifBlank { null }
                                     if (cover != null) {
                                         AsyncImage(
@@ -3155,11 +2926,12 @@ fun FullPlayerScreen(
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                                             contentScale = ContentScale.Crop,
-                                            error = painterResource(id = getRandomPlaceholderId())
+                                            placeholder = coverPlaceholder,
+                                            error = coverPlaceholder
                                         )
                                     } else {
                                         Image(
-                                            painter = painterResource(id = getRandomPlaceholderId()),
+                                            painter = coverPlaceholder,
                                             contentDescription = null,
                                             modifier = Modifier
                                                 .size(48.dp)
@@ -3656,6 +3428,7 @@ fun formatTime(ms: Long): String {
 @Composable
 fun AddPlaylistToQueueDialog(
     vm: MusicViewModel,
+    isVisible: Boolean = true,
     onDismiss: () -> Unit,
     onPlaylistSelected: (PlaylistQueueItem) -> Unit
 ) {
@@ -3732,7 +3505,8 @@ fun AddPlaylistToQueueDialog(
                                                     .size(48.dp)
                                                     .clip(RoundedCornerShape(8.dp)),
                                                 contentScale = ContentScale.Crop,
-                                                error = painterResource(id = getRandomPlaceholderId())
+                                                placeholder = rememberCoverPlaceholderPainter(),
+                                                error = rememberCoverPlaceholderPainter()
                                             )
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
@@ -3791,7 +3565,8 @@ fun AddPlaylistToQueueDialog(
                                                 .size(48.dp)
                                                 .clip(RoundedCornerShape(8.dp)),
                                             contentScale = ContentScale.Crop,
-                                            error = painterResource(id = getRandomPlaceholderId())
+                                            placeholder = rememberCoverPlaceholderPainter(),
+                                            error = rememberCoverPlaceholderPainter()
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {

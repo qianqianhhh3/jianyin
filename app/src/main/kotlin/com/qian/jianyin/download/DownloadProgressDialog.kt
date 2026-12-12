@@ -23,7 +23,7 @@ import ui.feice.mochi.theme.animateMochiColorScheme
  * 下载进度弹窗（mochi 版）
  *
  * 环形进度做视觉重心，中间是百分比；上面一行是「第几首 / 共几首」，下面是当前歌名。
- * 下载中不允许关掉（点外面、返回都不响应），按钮在完成后才可点。
+ * 下载中不允许点外面关掉，但提供「取消下载」；取消会断开当前网络请求并删除半截文件。
  */
 @Composable
 fun DownloadProgressDialog(
@@ -37,6 +37,9 @@ fun DownloadProgressDialog(
     val total = DownloadStateManager.totalSongs
     val name = DownloadStateManager.currentSongName
     val error = DownloadStateManager.errorMessage
+    val isDownloading = DownloadStateManager.isDownloading
+    val isCancelled = DownloadStateManager.isCancelled
+    val isCancelling = isDownloading && isCancelled
 
     AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
         MochiDialog(
@@ -44,29 +47,68 @@ fun DownloadProgressDialog(
             onDismissRequest = {
                 if (!DownloadStateManager.isDownloading) onDismissRequest()
             },
-            title = if (DownloadStateManager.isDownloading) "正在下载" else "下载完成",
+            title = when {
+                isCancelling -> "正在取消…"
+                isCancelled -> "已取消下载"
+                isDownloading -> "正在下载"
+                error.isNotEmpty() -> "下载失败"
+                else -> "下载完成"
+            },
             message = buildString {
                 append(if (total > 0) "${index + 1} / $total" else "准备中")
                 if (name.isNotBlank()) {
                     append(" · ")
                     append(name)
                 }
+                if (isCancelling) {
+                    append("\n正在断开连接并清理未完成文件")
+                }
             },
             icon = {
                 MochiIcon(
-                    name = if (DownloadStateManager.isDownloading) "cloud-download-outline" else "checkmark-circle-outline",
+                    name = when {
+                        isCancelling -> "close-circle-outline"
+                        isDownloading -> "cloud-download-outline"
+                        isCancelled || error.isNotEmpty() -> "close-circle-outline"
+                        else -> "checkmark-circle-outline"
+                    },
                     tint = MochiTheme.colorScheme.primary,
                     size = 30.dp
                 )
             },
-            actions = persistentListOf(
-                MochiDialogAction(
-                    label = "关闭",
-                    role = MochiDialogActionRole.Primary,
-                    enabled = !DownloadStateManager.isDownloading,
-                    onClick = onDismissRequest
+            actions = if (isCancelling) {
+                persistentListOf(
+                    MochiDialogAction(
+                        label = "取消中…",
+                        role = MochiDialogActionRole.Destructive,
+                        enabled = false
+                    )
                 )
-            ),
+            } else if (isCancelled) {
+                persistentListOf(
+                    MochiDialogAction(
+                        label = "关闭",
+                        role = MochiDialogActionRole.Primary,
+                        onClick = onDismissRequest
+                    )
+                )
+            } else if (isDownloading) {
+                persistentListOf(
+                    MochiDialogAction(
+                        label = "取消下载",
+                        role = MochiDialogActionRole.Destructive,
+                        onClick = { DownloadStateManager.cancelDownload() }
+                    )
+                )
+            } else {
+                persistentListOf(
+                    MochiDialogAction(
+                        label = "关闭",
+                        role = MochiDialogActionRole.Primary,
+                        onClick = onDismissRequest
+                    )
+                )
+            },
             dismissOnOutsideTap = false,
             content = {
                 Column(
@@ -74,7 +116,11 @@ fun DownloadProgressDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     MochiProgressRing(
-                        progress = if (DownloadStateManager.isDownloading) progress else 1f,
+                        progress = when {
+                            isDownloading -> progress
+                            isCancelled -> 0f
+                            else -> 1f
+                        },
                         size = 96.dp,
                         strokeWidth = 7.dp
                     ) {

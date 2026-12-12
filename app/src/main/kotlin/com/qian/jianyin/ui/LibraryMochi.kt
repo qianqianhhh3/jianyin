@@ -1,6 +1,5 @@
 package com.qian.jianyin
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.background
@@ -303,7 +302,7 @@ internal fun LibraryMochiScreen(
 ) {
     val scope = rememberCoroutineScope()
     // 和主页同一个导航器类型：推入 / 返回 / 预测性返回都由库里实现
-    val nav = rememberMochiNavigator("library")
+    val nav = rememberMochiNavigator(AppRoutes.Library)
     val playlistHost = rememberPlaylistDetailHost(vm, scope, nav)
 
     // 回到根页就把歌单重读一遍，最近最爱不会停在旧数据上
@@ -319,19 +318,15 @@ internal fun LibraryMochiScreen(
         ) { route ->
             when {
                 // 设置：和歌单页共用这一层导航，推入 / 返回动画完全一致
-                route.startsWith("settings") -> settingsContent(route, nav)
+                AppRoutes.isSettings(route) -> settingsContent(route, nav)
 
                 // 歌单详情：主页那一页，进来先按 id 拉最新歌曲
-                route.startsWith("playlist/") -> {
-                    // 大播放器压在上面时，返回键先关播放器
-                    BackHandler(enabled = vm.isPlayerSheetVisible.value) {
-                        vm.isPlayerSheetVisible.value = false
-                    }
+                AppRoutes.isPlaylist(route) -> {
                     playlistHost.Content(bottomInset = bottomInset, onLocateActionChange = onLocateActionChange)
                 }
 
-                route.startsWith("group/") -> {
-                    val group = if (route.endsWith("bili")) LibraryGroup.BILI else LibraryGroup.NETEASE
+                AppRoutes.isGroup(route) -> {
+                    val group = if (AppRoutes.isBiliGroup(route)) LibraryGroup.BILI else LibraryGroup.NETEASE
                     val playlists = if (group == LibraryGroup.BILI) biliPlaylists else neteasePlaylists
                     LibraryPlaylistGroupPage(
                         title = if (group == LibraryGroup.BILI) "bilibili" else "播放列表",
@@ -363,9 +358,9 @@ internal fun LibraryMochiScreen(
                         }
                     },
                     onOpenGroup = { group ->
-                        nav.push(if (group == LibraryGroup.BILI) "group/bili" else "group/netease")
+                        nav.push(if (group == LibraryGroup.BILI) AppRoutes.GroupBili else AppRoutes.GroupNetease)
                     },
-                    onOpenSettings = { nav.push(RouteSettings) },
+                    onOpenSettings = { nav.push(AppRoutes.Settings) },
                     onPlay = { song, queue ->
                         if (song.source == SongSource.NETEASE) vm.playNeteaseSong(song, queue)
                         else vm.playSong(song, queue)

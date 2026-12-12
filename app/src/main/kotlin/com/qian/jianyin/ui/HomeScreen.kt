@@ -35,11 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -47,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,6 +58,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import ui.feice.mochi.anim.MochiSprings
@@ -99,77 +94,18 @@ import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.animateMochiColorScheme
 import ui.feice.mochi.theme.defaultTextStyles
-import com.qian.jianyin.netease.NeteasePlaylistResult
-import com.qian.jianyin.netease.NeteaseSongSearchResult
-
-private val placeholderIds = listOf(
-    R.drawable.miku_1, R.drawable.miku_2, R.drawable.miku_3,
-    R.drawable.miku_4, R.drawable.miku_5, R.drawable.miku_6,
-    R.drawable.miku_7, R.drawable.miku_8, R.drawable.miku_9
-)
-
-private fun getPlaceholderId(index: Int): Int {
-    return placeholderIds[(index and Int.MAX_VALUE) % placeholderIds.size]
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-fun SectionHeader(icon: ImageVector, title: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 4.dp)
-    ) {
-        Icon(
-            icon, null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-    }
-}
-
-@Composable
-fun SectionLoading(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.fillMaxWidth().height(120.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(24.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     vm: MusicViewModel,
     innerPadding: PaddingValues,
-    onStackDepthChange: (Int) -> Unit = {},
     onLocateActionChange: ((() -> Unit)?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val homeVm: HomeScreenViewModel = viewModel()
     val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-
-    var activePlaylistId by remember { mutableStateOf<String?>(null) }
-    var activePlaylistName by remember { mutableStateOf("") }
-    val playlistSongs = remember { mutableStateListOf<Song>() }
-    var isDetailLoading by remember { mutableStateOf(false) }
-    var isSelectionMode by remember { mutableStateOf(false) }
-    var selectedSongs by remember { mutableStateOf(setOf<Int>()) }
-    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var createPlaylistName by remember { mutableStateOf("") }
 
     // 登录是在独立 Activity 里完成的，回到首页时对比登录态，变了就重拉个人日推
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -189,21 +125,10 @@ fun HomeScreen(
     }
 
     // 页面栈交给 mochi 的导航：推入是侧推 + 底页压暗，返回带预测性返回和全屏侧滑，和库里的组件同一套曲线
-    val nav = rememberMochiNavigator("home")
-    // 推入子页时告诉外面（底栏要收起来，不然压在详情页上面）
-    LaunchedEffect(nav.backStack.size) { onStackDepthChange(nav.backStack.size) }
-
+    val nav = rememberMochiNavigator(AppRoutes.Home)
+    val playlistHost = rememberPlaylistDetailHost(vm, scope, nav)
     fun openPlaylist(id: String, name: String) {
-        activePlaylistId = id
-        activePlaylistName = name
-        playlistSongs.clear()
-        nav.push("playlist/$id")
-        scope.launch {
-            isDetailLoading = true
-            val result = PlaylistSyncManager.fetchPlaylist(id, context)
-            if (result != null) playlistSongs.addAll(result)
-            isDetailLoading = false
-        }
+        playlistHost.openRemote(id, name)
     }
 
     AppMochiTheme {
@@ -214,474 +139,28 @@ fun HomeScreen(
         predictiveBack = true
     ) { route ->
         when {
-            route == "stats" -> {
-                    // 大播放器压在上面时先关播放器；没开就交给 MochiNavHost 的预见性返回
-                    BackHandler(enabled = vm.isPlayerSheetVisible.value) {
-                        vm.isPlayerSheetVisible.value = false
-                    }
+            route == AppRoutes.Stats -> {
                     MochiStatsPage(
-                        // 返回层级和歌单详情一致：大播放器压在上面时先关播放器，再退统计页
-                        onBack = {
-                            if (vm.isPlayerSheetVisible.value) {
-                                vm.isPlayerSheetVisible.value = false
-                            } else {
-                                nav.pop()
-                            }
-                        },
+                        onBack = { nav.pop() },
                         history = vm.historyList.toList()
                     )
             }
             // ── 歌单详情页 ──
-            route.startsWith("playlist/") -> {
-                // 大播放器压在上面时，返回键先关播放器，不能穿透到歌单页把整页退掉
-                BackHandler(enabled = vm.isPlayerSheetVisible.value) {
-                    vm.isPlayerSheetVisible.value = false
-                }
-                    // 计算当前播放歌曲在歌单中的索引
-                    val currentPlayingIndex = vm.currentSong.value?.let { currentSong ->
-                        playlistSongs.indexOfFirst { song ->
-                            (song.id.isNotBlank() && song.id == currentSong.id) ||
-                            (song.url.isNotBlank() && song.url == currentSong.url)
-                        }.takeIf { it >= 0 }
-                    }
-                    PlaylistDetailPage(
-                        playlistName = activePlaylistName,
-                        songs = playlistSongs,
-                        isLoading = isDetailLoading,
-                        isSelectionMode = isSelectionMode,
-                        selectedSongs = selectedSongs,
-                        showAddToPlaylistDialog = showAddToPlaylistDialog,
-                        showCreatePlaylistDialog = showCreatePlaylistDialog,
-                        createPlaylistName = createPlaylistName,
-                        bottomInset = innerPadding.calculateBottomPadding(),
-                        currentPlayingIndex = currentPlayingIndex,
-                        currentSong = vm.currentSong.value,
-                        onBack = {
-                            if (isSelectionMode) {
-                                isSelectionMode = false
-                                selectedSongs = emptySet()
-                            } else if (vm.isPlayerSheetVisible.value) {
-                                vm.isPlayerSheetVisible.value = false
-                            } else {
-                                activePlaylistId = null
-                                nav.pop()
-                            }
-                        },
-                        onPlayAll = {
-                            if (playlistSongs.isNotEmpty()) {
-                                vm.playNeteaseSong(playlistSongs[0], playlistSongs.toList())
-                            }
-                        },
-                        onSongClick = { song, _ ->
-                            // 编辑态下点行是勾选，由行的 onToggle 处理，这里只管播放
-                            if (!isSelectionMode) {
-                                vm.playNeteaseSong(song, playlistSongs.toList())
-                            }
-                        },
-                        onSelectionChange = { selection -> selectedSongs = selection },
-                        onSongLongClick = { index ->
-                            if (!isSelectionMode) {
-                                isSelectionMode = true
-                                // index < 0 表示从顶栏「选择」进来：只进多选，不预选任何一首
-                                selectedSongs = if (index >= 0) setOf(index) else emptySet()
-                            }
-                        },
-                        onAddToPlaylist = { showAddToPlaylistDialog = true },
-                        onSelectAll = {
-                            // 已经全选就取消，否则全选
-                            selectedSongs = if (selectedSongs.size >= playlistSongs.size) {
-                                emptySet()
-                            } else {
-                                playlistSongs.indices.toSet()
-                            }
-                        },
-                        onLocateActionChange = onLocateActionChange,
-                        onDownload = {
-                            val songsToDownload = selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
-                            if (songsToDownload.isNotEmpty()) {
-                                scope.launch {
-                                    val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                                        DownloadSettingsStore.getCustomUri(context)
-                                    } else null
-                                    DownloadStateManager.startDownload(songsToDownload.size)
-                                    DownloadManager.downloadSongs(
-                                        context, songsToDownload, customUri
-                                    ) { index, total, songName, progress ->
-                                        DownloadStateManager.updateCurrentSong(index, songName)
-                                        DownloadStateManager.updateProgress(progress)
-                                    }.onSuccess { results ->
-                                        val successCount = results.count { it.startsWith("下载完成") }
-                                        Toast.makeText(
-                                            context,
-                                            "下载完成：成功 $successCount 首",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        DownloadStateManager.downloadComplete()
-                                        isSelectionMode = false
-                                        selectedSongs = emptySet()
-                                    }.onFailure { e ->
-                                        Toast.makeText(
-                                            context,
-                                            "下载失败：${e.message}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        DownloadStateManager.downloadFailed(e.message ?: "未知错误")
-                                    }
-                                }
-                            }
-                        },
-                        onCreatePlaylistName = { createPlaylistName = it },
-                        onConfirmCreatePlaylist = {
-                            if (createPlaylistName.isNotBlank()) {
-                                val newPlaylist = PlaylistDataStore.createPlaylist(
-                                    context, createPlaylistName.trim()
-                                )
-                                val songsToAdd =
-                                    selectedSongs.mapNotNull { playlistSongs.getOrNull(it) }
-                                songsToAdd.forEach { s ->
-                                    PlaylistDataStore.addSongToPlaylist(
-                                        context, newPlaylist.id, s
-                                    )
-                                }
-                                showCreatePlaylistDialog = false
-                                isSelectionMode = false
-                                selectedSongs = emptySet()
-                                Toast.makeText(
-                                    context,
-                                    "已创建歌单并添加 ${songsToAdd.size} 首歌曲",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        onDismissAddDialog = { showAddToPlaylistDialog = false },
-                        onDismissCreateDialog = {
-                            showCreatePlaylistDialog = false
-                            createPlaylistName = ""
-                        },
-                        onDismissCreateDialogCancel = {
-                            showCreatePlaylistDialog = false
-                            createPlaylistName = ""
-                        }
-                    )
+            AppRoutes.isPlaylist(route) -> {
+                playlistHost.Content(
+                    bottomInset = innerPadding.calculateBottomPadding(),
+                    onLocateActionChange = onLocateActionChange
+                )
             }
             else -> HomeBaseMochi(
                 vm = vm,
                 homeVm = homeVm,
                 bottomInset = innerPadding.calculateBottomPadding(),
                 onOpenPlaylist = { id, name -> openPlaylist(id, name) },
-                onOpenStats = { nav.push("stats") }
+                onOpenStats = { nav.push(AppRoutes.Stats) }
             )
         }
     }
-    }
-}
-
-// ── Today Recommend Shelf (今日推荐) ──
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TodayRecommendShelf(
-    songs: List<NeteaseSongSearchResult>,
-    onClick: (NeteaseSongSearchResult) -> Unit
-) {
-    val useHazeEffect = DownloadSettingsStore.isHazeEffectEnabled(LocalContext.current)
-    
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 4.dp)
-    ) {
-        itemsIndexed(songs, key = { _, song -> song.id.ifBlank { song.name } }) { index, song ->
-            val itemHazeState = remember { HazeState() }
-            Box(
-                modifier = Modifier
-                    .width(110.dp)
-                    .clickable { onClick(song) }
-            ) {
-                AsyncImage(
-                    model = song.picUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(110.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .run { if (useHazeEffect) hazeSource(itemHazeState) else this },
-                    contentScale = ContentScale.Crop,
-                    error = painterResource(id = getPlaceholderId(index))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(110.dp, 38.dp)
-                        .clip(
-                            RoundedCornerShape(
-                                bottomStart = 12.dp,
-                                bottomEnd = 12.dp
-                            )
-                        )
-                        .run {
-                            if (useHazeEffect) {
-                                hazeEffect(
-                                    itemHazeState,
-                                    HazeStyle(
-                                        blurRadius = 8.dp,
-                                        tint = HazeTint(Color.Black.copy(alpha = 0.25f))
-                                    )
-                                )
-                            } else {
-                                background(Color.Black.copy(alpha = 0.4f))
-                            }
-                        }
-                        .align(Alignment.BottomStart)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
-                            .padding(bottom = 2.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            song.name,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            song.artist,
-                            fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ── Song Horizontal Shelf (热歌推荐) ──
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SongShelf(
-    songs: List<NeteaseSongSearchResult>,
-    onClick: (NeteaseSongSearchResult) -> Unit
-) {
-    val useHazeEffect = DownloadSettingsStore.isHazeEffectEnabled(LocalContext.current)
-    
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = 4.dp)
-    ) {
-        itemsIndexed(songs, key = { _, song -> song.id.ifBlank { song.name } }) { index, song ->
-            val itemHazeState = remember { HazeState() }
-            Box(
-                modifier = Modifier
-                    .width(120.dp)
-                    .clickable { onClick(song) }
-            ) {
-                AsyncImage(
-                    model = song.picUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(120.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .run { if (useHazeEffect) hazeSource(itemHazeState) else this },
-                    contentScale = ContentScale.Crop,
-                    error = painterResource(id = getPlaceholderId(index))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(120.dp, 36.dp)
-                        .clip(
-                            RoundedCornerShape(
-                                bottomStart = 14.dp,
-                                bottomEnd = 14.dp
-                            )
-                        )
-                        .run {
-                            if (useHazeEffect) {
-                                hazeEffect(
-                                    itemHazeState,
-                                    HazeStyle(
-                                        blurRadius = 8.dp,
-                                        tint = HazeTint(Color.Black.copy(alpha = 0.25f))
-                                    )
-                                )
-                            } else {
-                                background(Color.Black.copy(alpha = 0.4f))
-                            }
-                        }
-                        .align(Alignment.BottomStart)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
-                            .padding(bottom = 2.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            song.name,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            song.artist,
-                            fontSize = 10.sp,
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ── Playlist Card ──
-@OptIn(ExperimentalFoundationApi::class)
-// ── 雷达歌单横向列表 ──
-@Composable
-private fun RadarShelf(
-    playlists: List<NeteasePlaylistResult>,
-    onClick: (NeteasePlaylistResult) -> Unit
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 4.dp)
-    ) {
-        items(playlists, key = { it.id }) { playlist ->
-            Box(Modifier.width(150.dp)) {
-                PlaylistCard(playlist = playlist, onClick = { onClick(playlist) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaylistCard(
-    playlist: NeteasePlaylistResult,
-    onClick: () -> Unit
-) {
-    val useHazeEffect = DownloadSettingsStore.isHazeEffectEnabled(LocalContext.current)
-    val hazeState = remember { HazeState() }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        AsyncImage(
-            model = playlist.picUrl,
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .run { if (useHazeEffect) hazeSource(hazeState) else this },
-            contentScale = ContentScale.Crop,
-            error = painterResource(id = getPlaceholderId(playlist.id.hashCode()))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clip(
-                    RoundedCornerShape(
-                        bottomStart = 16.dp,
-                        bottomEnd = 16.dp
-                    )
-                )
-                .run {
-                    if (useHazeEffect) {
-                        hazeEffect(
-                            hazeState,
-                            HazeStyle(
-                                blurRadius = 8.dp,
-                                tint = HazeTint(Color.Black.copy(alpha = 0.25f))
-                            )
-                        )
-                    } else {
-                        background(Color.Black.copy(alpha = 0.4f))
-                    }
-                }
-                .align(Alignment.BottomStart)
-        ) {
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    playlist.name,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "${playlist.trackCount} 首",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.8f)
-                )
-            }
-        }
-    }
-}
-
-// ── Rank Card ──
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RankCard(
-    name: String,
-    subTitle: String,
-    coverUrl: String?,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AsyncImage(
-                model = coverUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp)),
-                contentScale = ContentScale.Crop,
-                error = painterResource(id = getPlaceholderId(name.hashCode()))
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    subTitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
 
@@ -951,7 +430,7 @@ internal fun PlaylistDetailPage(
                                     key = originalIndex,
                                     title = song.name,
                                     subtitle = subtitle.takeIf { it.isNotBlank() },
-                                    leading = { MochiCover(url = song.pic, size = 44.dp, corner = 12.dp) },
+                                    leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                     colors = rowColors,
                                     onClick = { onSongClick(song, originalIndex) }
                                 )
@@ -959,7 +438,7 @@ internal fun PlaylistDetailPage(
                                 MochiListRow(
                                     title = song.name,
                                     subtitle = subtitle.takeIf { it.isNotBlank() },
-                                    leading = { MochiCover(url = song.pic, size = 44.dp, corner = 12.dp) },
+                                    leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                     colors = rowColors,
                                     onClick = { onSongClick(song, originalIndex) },
                                     // 长按进多选：整行都能按
@@ -1069,7 +548,7 @@ internal fun PlaylistDetailPage(
                         Text("没有其他歌单可添加", modifier = Modifier.padding(vertical = 16.dp))
                     } else {
                         otherPlaylists.forEach { target ->
-                            val placeholderId = getPlaceholderId(target.id.hashCode())
+                            val coverPlaceholder = rememberCoverPlaceholderPainter()
                             ListItem(
                                 headlineContent = { Text(target.name) },
                                 supportingContent = { Text("${target.songs.size} 首歌曲") },
@@ -1081,7 +560,8 @@ internal fun PlaylistDetailPage(
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Crop,
-                                        error = painterResource(id = placeholderId)
+                                        placeholder = coverPlaceholder,
+                                        error = coverPlaceholder
                                     )
                                 },
                                 modifier = Modifier.clickable {

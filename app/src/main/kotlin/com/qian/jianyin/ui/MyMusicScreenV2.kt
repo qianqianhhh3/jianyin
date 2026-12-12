@@ -11,8 +11,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -30,8 +28,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qian.jianyin.ui.shapes.PlayButtonShape
-import com.qian.jianyin.ui.components.CirroPageStack
-import com.qian.jianyin.ui.components.cirroPage
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -52,7 +48,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.window.Dialog
@@ -86,178 +81,11 @@ import com.qian.jianyin.util.VibrationManager
 import android.app.Activity
 
 
-private val placeholderIds = listOf(R.drawable.miku_1, R.drawable.miku_2, R.drawable.miku_3, R.drawable.miku_4, R.drawable.miku_5, R.drawable.miku_6, R.drawable.miku_7, R.drawable.miku_8, R.drawable.miku_9)
-
-private fun getPlaceholderId(index: Int): Int {
-    return placeholderIds[(index and Int.MAX_VALUE) % placeholderIds.size]
-}
-
 /** 淡入淡出曲线名称，与 DownloadSettingsStore 中的 0/1/2 对应。 */
 private fun fadeCurveName(curve: Int): String = when (curve) {
     1 -> "平滑"
     2 -> "线性"
     else -> "等功率"
-}
-
-@Composable
-fun SongItemV6(song: Song, cs: ColorScheme, onClick: () -> Unit) {
-    val mikuPainter = painterResource(id = getPlaceholderId((song.id ?: song.url).hashCode()))
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        AsyncImage(model = song.pic, contentDescription = null, modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(cs.surfaceVariant), contentScale = ContentScale.Crop, error = mikuPainter)
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(song.name, color = cs.onBackground, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(song.artist, color = cs.onSurfaceVariant, fontSize = 13.sp)
-                // 分p视频标识
-                if (song.isPartOfMultiPage) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Badge(
-                        containerColor = cs.primaryContainer,
-                        contentColor = cs.onPrimaryContainer
-                    ) {
-                        Text("P${song.pageIndex}/${song.pageCount}", fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun PlaylistItemV6(playlist: UserSyncedPlaylist, colorScheme: ColorScheme, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val mikuPainter = painterResource(id = getPlaceholderId(playlist.id.hashCode()))
-    val coverModel = playlist.coverPic.ifBlank { null }
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (coverModel != null) {
-            AsyncImage(model = coverModel, contentDescription = null, modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(colorScheme.surfaceVariant), contentScale = ContentScale.Crop, error = mikuPainter)
-        } else {
-            Image(painter = mikuPainter, contentDescription = null, modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).background(colorScheme.surfaceVariant), contentScale = ContentScale.Crop)
-        }
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(playlist.name, color = colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${playlist.songs.size} 首歌曲", color = colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
-    }
-}
-
-/**
- * 歌单分组封面：取前四个歌单封面拼成 2×2，不足四张时循环填充
- */
-@Composable
-fun PlaylistGroupCover(
-    playlists: List<UserSyncedPlaylist>,
-    colorScheme: ColorScheme,
-    modifier: Modifier = Modifier
-) {
-    val placeholder = painterResource(id = getPlaceholderId(playlists.firstOrNull()?.id?.hashCode() ?: 0))
-    // 有几个就拼几个，最多取四个；封面为空时用第一首歌的封面兜底
-    val covers = remember(playlists) {
-        playlists.take(4).map { playlist ->
-            playlist.coverPic.ifBlank { playlist.songs.firstOrNull()?.pic.orEmpty() }
-        }
-    }
-
-    @Composable
-    fun Cell(cover: String?, cellModifier: Modifier) {
-        if (cover.isNullOrBlank()) {
-            Box(cellModifier.background(colorScheme.surfaceVariant))
-        } else {
-            AsyncImage(
-                model = cover,
-                contentDescription = null,
-                modifier = cellModifier.background(colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop,
-                error = placeholder
-            )
-        }
-    }
-
-    val frame = modifier.clip(RoundedCornerShape(10.dp)).background(colorScheme.surfaceVariant)
-    when (covers.size) {
-        0 -> Box(frame)
-        1 -> Box(frame) { Cell(covers[0], Modifier.fillMaxSize()) }
-        2 -> Row(frame) {
-            Cell(covers[0], Modifier.weight(1f).fillMaxHeight())
-            Cell(covers[1], Modifier.weight(1f).fillMaxHeight())
-        }
-        3 -> Column(frame) {
-            Row(Modifier.weight(1f)) {
-                Cell(covers[0], Modifier.weight(1f).fillMaxHeight())
-                Cell(covers[1], Modifier.weight(1f).fillMaxHeight())
-            }
-            // 第三张占满下半部分
-            Cell(covers[2], Modifier.weight(1f).fillMaxWidth())
-        }
-        else -> Column(frame) {
-            Row(Modifier.weight(1f)) {
-                Cell(covers[0], Modifier.weight(1f).fillMaxHeight())
-                Cell(covers[1], Modifier.weight(1f).fillMaxHeight())
-            }
-            Row(Modifier.weight(1f)) {
-                Cell(covers[2], Modifier.weight(1f).fillMaxHeight())
-                Cell(covers[3], Modifier.weight(1f).fillMaxHeight())
-            }
-        }
-    }
-}
-
-/**
- * 歌单分组行：排版与「我喜欢的音乐」一致（54dp 封面、16/13sp 两行文字），
- * 展开动画与设置页的展开项一致（AnimatedVisibility 默认过渡），箭头随展开旋转
- */
-@Composable
-fun PlaylistGroupHeader(
-    title: String,
-    playlists: List<UserSyncedPlaylist>,
-    expanded: Boolean,
-    colorScheme: ColorScheme,
-    onToggle: () -> Unit
-) {
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = spring(
-            stiffness = Spring.StiffnessMedium,
-            dampingRatio = Spring.DampingRatioNoBouncy
-        ),
-        label = "PlaylistGroupArrow"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onToggle, onLongClick = onToggle)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PlaylistGroupCover(
-            playlists = playlists,
-            colorScheme = colorScheme,
-            modifier = Modifier.size(54.dp)
-        )
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(
-                title,
-                color = colorScheme.onBackground,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "${playlists.size} 个歌单",
-                color = colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = if (expanded) "收起" else "展开",
-            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-            modifier = Modifier.rotate(arrowRotation)
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalAnimationApi::class, ExperimentalHazeApi::class)
@@ -404,8 +232,9 @@ fun MyMusicScreenV2(
 
     // 启动设置相关状态
     var showStartupSettingsDialog by remember { mutableStateOf(false) }
-    var showNeteaseLogoutDialog by remember { mutableStateOf(false) }
-    var showBiliLogoutDialog by remember { mutableStateOf(false) }
+    var showNeteaseCookieDialog by remember { mutableStateOf(false) }
+    var showNeteasePhoneCodeDialog by remember { mutableStateOf(false) }
+    var neteaseLoggedIn by remember { mutableStateOf(NeteaseApiService.isLoggedIn) }
     var showAccountExpand by remember { mutableStateOf(false) }
     var showPlayerExpand by remember { mutableStateOf(false) }
     var keepPlaylistOnExitEnabled by remember {
@@ -517,6 +346,7 @@ fun MyMusicScreenV2(
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                neteaseLoggedIn = NeteaseApiService.isLoggedIn
                 scope.launch { reloadPlaylists() }
             }
         }
@@ -591,7 +421,7 @@ fun MyMusicScreenV2(
                         nav = nav,
                         state = SettingsState(
                             appVersion = appVersion,
-                            neteaseLoggedIn = NeteaseApiService.isLoggedIn,
+                            neteaseLoggedIn = neteaseLoggedIn,
                             biliStatus = when (vm.biliLoginState.value) {
                                 MusicViewModel.BiliLoginState.LoggedIn -> "已登录"
                                 MusicViewModel.BiliLoginState.NotLoggedIn -> "未登录"
@@ -624,19 +454,19 @@ fun MyMusicScreenV2(
                         ),
                         actions = SettingsActions(
                             onBack = { nav.pop() },
-                            onNeteaseAccount = {
-                                if (NeteaseApiService.isLoggedIn) {
-                                    showNeteaseLogoutDialog = true
-                                } else {
-                                    (context as MainActivity).startNeteaseLogin()
-                                }
+                            onNeteaseAccount = { (context as MainActivity).startNeteaseLogin() },
+                            onNeteasePhoneCodeLogin = { showNeteasePhoneCodeDialog = true },
+                            onNeteaseCookieLogin = { showNeteaseCookieDialog = true },
+                            onNeteaseLogout = {
+                                NeteaseApiService.logout()
+                                neteaseLoggedIn = false
+                                Toast.makeText(context, "已退出网易云登录", Toast.LENGTH_SHORT).show()
                             },
-                            onBiliAccount = {
-                                if (vm.biliLoginState.value == MusicViewModel.BiliLoginState.LoggedIn) {
-                                    showBiliLogoutDialog = true
-                                } else {
-                                    (context as MainActivity).startBiliLogin()
-                                }
+                            onBiliLogin = { (context as MainActivity).startBiliLogin() },
+                            onBiliLogout = {
+                                com.qian.jianyin.bili.BiliApi.getInstance(context).clearCookies()
+                                vm.biliLoginState.value = MusicViewModel.BiliLoginState.NotLoggedIn
+                                Toast.makeText(context, "已退出B站登录", Toast.LENGTH_SHORT).show()
                             },
                             onBackup = { showBackupDialog = true },
                             onLyricFontSize = {
@@ -954,15 +784,51 @@ fun MyMusicScreenV2(
             onDismiss = { showStartupSettingsDialog = false }
         )
 
-    NeteaseLogoutDialog(
-        show = showNeteaseLogoutDialog,
-        onDismiss = { showNeteaseLogoutDialog = false }
+    NeteaseCookieLoginDialog(
+        show = showNeteaseCookieDialog,
+        onDismiss = { showNeteaseCookieDialog = false },
+        onLogin = { rawCookie ->
+            val ok = NeteaseApiService.loginByCookie(rawCookie)
+            if (ok) {
+                neteaseLoggedIn = true
+                scope.launch {
+                    val synced = vm.syncNeteaseUserPlaylists()
+                    reloadPlaylists()
+                    if ((synced?.size ?: 0) > 0) {
+                        Toast.makeText(
+                            context,
+                            "已同步 ${synced?.size} 个网易云歌单",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            ok
+        }
     )
 
-    BiliLogoutDialog(
-        show = showBiliLogoutDialog,
-        onDismiss = { showBiliLogoutDialog = false },
-        vm = vm
+    NeteasePhoneCodeLoginDialog(
+        show = showNeteasePhoneCodeDialog,
+        onDismiss = { showNeteasePhoneCodeDialog = false },
+        onSendCode = { phone -> NeteaseApiService.sendLoginCode(phone) },
+        onLogin = { phone, code ->
+            val ok = NeteaseApiService.loginByPhoneCode(phone, code)
+            if (ok) {
+                neteaseLoggedIn = true
+                scope.launch {
+                    val synced = vm.syncNeteaseUserPlaylists()
+                    reloadPlaylists()
+                    if ((synced?.size ?: 0) > 0) {
+                        Toast.makeText(
+                            context,
+                            "已同步 ${synced?.size} 个网易云歌单",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            ok
+        }
     )
 
     MochiBackupDialog(

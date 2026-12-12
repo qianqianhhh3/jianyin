@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,14 +15,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +50,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -63,6 +72,9 @@ import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.animateMochiColorScheme
 import ui.feice.mochi.theme.defaultTextStyles
+import com.qian.jianyin.ui.shapes.Md3ShapePaths
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * app 的 Material 配色 → mochi 配色。
@@ -117,29 +129,131 @@ internal fun rememberMochiScheme(): MochiColorScheme {
     return remember(appColors, isDark) { appColors.toMochiScheme(isDark) }
 }
 
-/** 歌曲 / 专辑封面：G2 圆角 + 加载淡入 */
+/** 歌曲 / 专辑封面：G2 圆角 + 加载淡入；下载完成的歌在右下角挂十二瓣贝塞尔徽章。 */
 @Composable
 internal fun MochiCover(
     url: String,
     size: Dp,
     corner: Dp = size * 0.2237f,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    downloaded: Boolean = false
 ) {
     val context = LocalContext.current
     Box(
         modifier
             .size(size)
-            .clip(MochiRoundedRectangle(corner))
-            .background(MochiTheme.colorScheme.surfaceContainerHigh)
     ) {
-        if (url.isNotBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(url).crossfade(180).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(MochiRoundedRectangle(corner))
+                .background(MochiTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            if (url.isNotBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(url).crossfade(180).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        if (downloaded) {
+            val badgeSize = (size * 0.34f).coerceIn(14.dp, 18.dp)
+            DownloadedSongBadge(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = -(badgeSize * 0.12f), y = -(badgeSize * 0.12f))
+                    .size(badgeSize)
             )
         }
+    }
+}
+
+/**
+ * 列表里的歌曲封面：按下载索引 + SHA-256 检查是否已下载，不碰播放器的大封面。
+ * 下载完成时 [DownloadStateManager.downloadedVersion] 自增，所有可见行会重新检查一次。
+ */
+@Composable
+internal fun MochiSongCover(
+    song: Song,
+    size: Dp,
+    corner: Dp = size * 0.2237f,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val refresh = DownloadStateManager.downloadedVersion
+    var downloaded by remember(song.id, song.url, song.name, song.artist, refresh) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(song.id, song.url, song.name, song.artist, refresh) {
+        downloaded = if (song.isLocal) {
+            false
+        } else {
+            withContext(Dispatchers.IO) {
+                val uri = DownloadManager.getLocalSongUri(context, song)
+                DownloadedSongsStore.isDownloaded(context, song, uri)
+            }
+        }
+    }
+
+    MochiCover(
+        url = song.pic,
+        size = size,
+        corner = corner,
+        modifier = modifier,
+        downloaded = downloaded
+    )
+}
+
+/** 十二瓣饼干形徽章：路径直接取项目已有的 MD3 贝塞尔数据。 */
+@Composable
+private fun DownloadedSongBadge(modifier: Modifier = Modifier) {
+    val scheme = MochiTheme.colorScheme
+    Canvas(modifier) {
+        val outline = cookie12Path(size.width, size.height)
+        drawPath(outline, color = scheme.primary)
+        drawPath(
+            outline,
+            color = scheme.onPrimary.copy(alpha = 0.42f),
+            style = Stroke(width = 0.8.dp.toPx())
+        )
+
+        val glyph = Path().apply {
+            moveTo(size.width * 0.30f, size.height * 0.52f)
+            lineTo(size.width * 0.44f, size.height * 0.66f)
+            lineTo(size.width * 0.71f, size.height * 0.35f)
+        }
+        drawPath(
+            glyph,
+            color = scheme.onPrimary,
+            style = Stroke(
+                width = size.minDimension * 0.11f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+}
+
+private fun cookie12Path(width: Float, height: Float): Path {
+    val cubics = Md3ShapePaths.Cookie12Sided
+    return Path().apply {
+        moveTo(cubics[0] * width, cubics[1] * height)
+        var index = 0
+        while (index < cubics.size) {
+            cubicTo(
+                cubics[index + 2] * width,
+                cubics[index + 3] * height,
+                cubics[index + 4] * width,
+                cubics[index + 5] * height,
+                cubics[index + 6] * width,
+                cubics[index + 7] * height
+            )
+            index += 8
+        }
+        close()
     }
 }
 

@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import com.qian.jianyin.ui.ThemeColorUtil
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
@@ -484,6 +485,82 @@ internal fun MochiActionsDialog(
             message = message,
             actions = persistentListOf(*actions.toTypedArray()),
             dismissOnOutsideTap = true
+        )
+    }
+}
+
+/** 网易云登录方式选择：扫码、验证码、Cookie 三项，统一从账号条目弹出 */
+@Composable
+internal fun NeteaseLoginMethodDialog(
+    visible: Boolean,
+    loggedIn: Boolean,
+    onScanLogin: () -> Unit,
+    onPhoneCodeLogin: () -> Unit,
+    onCookieLogin: () -> Unit,
+    onLogout: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    val actions = mutableListOf<MochiDialogAction>()
+    actions += MochiDialogAction("扫码登录") { onScanLogin() }
+    actions += MochiDialogAction("验证码登录") { onPhoneCodeLogin() }
+    actions += MochiDialogAction("Cookie 登录") { onCookieLogin() }
+    if (loggedIn && onLogout != null) {
+        actions += MochiDialogAction("退出登录", MochiDialogActionRole.Destructive) { onLogout() }
+    }
+    actions += MochiDialogAction("取消", MochiDialogActionRole.Cancel)
+
+    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+        MochiConfirmationDialog(
+            visible = true,
+            onDismissRequest = onDismiss,
+            title = "网易云账号",
+            message = if (loggedIn) {
+                "当前已登录。可切换账号，或退出当前登录。"
+            } else {
+                "选择一种登录方式。扫码会打开网易云官方网页。"
+            },
+            actions = persistentListOf(*actions.toTypedArray())
+        )
+    }
+}
+
+/** B站账号：网页登录 / 切换账号 / 退出登录，和新版网易云账号弹窗保持一致 */
+@Composable
+internal fun BiliAccountDialog(
+    visible: Boolean,
+    status: String,
+    onLogin: () -> Unit,
+    onLogout: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    val canLogout = status == "已登录" || status == "已过期"
+    val actions = mutableListOf<MochiDialogAction>()
+    actions += MochiDialogAction(
+        when (status) {
+            "已登录" -> "切换账号"
+            "已过期" -> "重新登录"
+            else -> "网页登录"
+        }
+    ) { onLogin() }
+    if (canLogout) {
+        actions += MochiDialogAction("退出登录", MochiDialogActionRole.Destructive) { onLogout() }
+    }
+    actions += MochiDialogAction("取消", MochiDialogActionRole.Cancel)
+
+    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+        MochiConfirmationDialog(
+            visible = true,
+            onDismissRequest = onDismiss,
+            title = "B站账号",
+            message = when (status) {
+                "已登录" -> "当前已登录。可切换账号，或退出当前登录。"
+                "已过期" -> "登录已过期，重新登录后可继续同步收藏。"
+                "检查中" -> "正在检查登录状态。"
+                else -> "通过 B站官方网页登录，登录后可同步收藏夹。"
+            },
+            actions = persistentListOf(*actions.toTypedArray())
         )
     }
 }

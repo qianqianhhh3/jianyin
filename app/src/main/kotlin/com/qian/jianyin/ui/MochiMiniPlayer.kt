@@ -59,9 +59,14 @@ import ui.feice.mochi.theme.MochiTheme
  * 点整条（歌名/封面区）打开大播放器，点右侧播放键只切播放/暂停，两者分开，不会误触。
  *
  * @param inline 标签栏处于收窄形态时为 true
+ * @param onOpenPlayer 打开大播放器
  */
 @Composable
-internal fun MochiMiniPlayer(vm: MusicViewModel, inline: Boolean) {
+internal fun MochiMiniPlayer(
+    vm: MusicViewModel,
+    inline: Boolean,
+    onOpenPlayer: () -> Unit
+) {
     val song by remember { vm.currentSong }
     val playing by remember { vm.isPlaying }
     val scheme = MochiTheme.colorScheme
@@ -75,7 +80,7 @@ internal fun MochiMiniPlayer(vm: MusicViewModel, inline: Boolean) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { vm.isPlayerSheetVisible.value = true }
+            ) { onOpenPlayer() }
             .padding(start = if (inline) 18.dp else 8.dp, end = if (inline) 10.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -129,12 +134,14 @@ internal fun MochiMiniPlayer(vm: MusicViewModel, inline: Boolean) {
  * 会有一根液态的颈连上，缩回去就断开 —— 就是 mochi 那套 smooth-min 融球。
  *
  * @param locateToPlaying 非空时显示定位按钮并执行跳转
+ * @param onOpenPlayer 打开大播放器
  */
 @Composable
 internal fun MochiAccessoryRow(
     vm: MusicViewModel,
     inline: Boolean,
-    locateToPlaying: (() -> Unit)?
+    locateToPlaying: (() -> Unit)?,
+    onOpenPlayer: () -> Unit
 ) {
     val scheme = MochiTheme.colorScheme
     // 迷你播放器跟底栏同一块底（它就是标签栏的一部分），定位按钮才有自己的底色；
@@ -200,7 +207,7 @@ internal fun MochiAccessoryRow(
                     .background(playerFill)
                     .onGloballyPositioned { playerRect = it.boundsInParent() }
             ) {
-                MochiMiniPlayer(vm, inline)
+                MochiMiniPlayer(vm, inline, onOpenPlayer)
             }
             if (locateMounted) {
                 // 让位：按钮一开始宽 0（藏在播放器右端里），随分离进度把播放器挤窄。

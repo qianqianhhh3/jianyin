@@ -1,7 +1,6 @@
 package com.qian.jianyin
 
 import android.app.Activity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,7 +133,7 @@ internal fun RecommendMochiPage(
 ) {
     val recommendVm: RecommendViewModel = viewModel()
     val scope = rememberCoroutineScope()
-    val nav = rememberMochiNavigator("recommend")
+    val nav = rememberMochiNavigator(AppRoutes.Recommend)
     val detailHost = rememberPlaylistDetailHost(vm, scope, nav)
 
     // 回到根页时清掉详情页注册的定位动作，按钮不跟着乱跑
@@ -149,11 +148,7 @@ internal fun RecommendMochiPage(
             predictiveBack = true
         ) { route ->
             when {
-                route.startsWith("playlist/") -> {
-                    // 大播放器压在上面时，返回键先关播放器，别把歌单页一并退掉
-                    BackHandler(enabled = vm.isPlayerSheetVisible.value) {
-                        vm.isPlayerSheetVisible.value = false
-                    }
+                AppRoutes.isPlaylist(route) -> {
                     detailHost.Content(
                         bottomInset = bottomInset,
                         onLocateActionChange = onLocateActionChange

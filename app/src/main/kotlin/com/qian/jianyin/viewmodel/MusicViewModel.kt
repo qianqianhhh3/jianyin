@@ -122,7 +122,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val currentSong = mutableStateOf<Song?>(null)
     val isPlaying = mutableStateOf(false)
     val isLoading = mutableStateOf(false)
-    val isPlayerSheetVisible = mutableStateOf(false)
     
     // 标记用户是否主动暂停
     private var userPaused = false

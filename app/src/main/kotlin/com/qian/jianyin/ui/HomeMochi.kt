@@ -28,7 +28,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -501,100 +500,6 @@ private fun SectionHeader(
     }
 }
 
-/** 小胶囊按钮 */
-@Composable
-private fun PillAction(text: String, onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
-    Row(
-        Modifier
-            .height(38.dp)
-            .clip(MochiRoundedRectangle(19.dp))
-            .background(scheme.primaryContainer)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = text,
-            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Bold),
-            color = scheme.onPrimaryContainer
-        )
-    }
-}
-
-/** 圆形图标胶囊 */
-@Composable
-private fun IconPill(onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
-    Box(
-        Modifier
-            .size(38.dp)
-            .clip(MochiRoundedRectangle(19.dp))
-            .background(scheme.primaryContainer)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Filled.Shuffle,
-            contentDescription = "随机播放",
-            tint = scheme.onPrimaryContainer,
-            modifier = Modifier.size(18.dp)
-        )
-    }
-}
-
-/** 歌曲横架：长方形封面 + 歌名 + 歌手 */
-@Composable
-private fun SongRail(
-    songs: List<NeteaseSongSearchResult>,
-    onPlay: (NeteaseSongSearchResult) -> Unit
-) {
-    val railState = rememberLazyListState()
-    LazyRow(
-        state = railState,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = PagePadding),
-        modifier = Modifier.mochiScrollFadeMask(railState, extent = 16.dp, vertical = false)
-    ) {
-        items(songs, key = { it.id }) { song ->
-            Column(
-                Modifier
-                    .width(220.dp)
-                    .mochiPressDeform()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onPlay(song) }
-            ) {
-                RectCover(url = song.picUrl, modifier = Modifier.fillMaxWidth().height(124.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = song.name,
-                    style = MochiTheme.textStyles.subhead,
-                    color = MochiTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = song.artist,
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
 /** 歌单横架 */
 @Composable
 private fun PlaylistRail(
@@ -745,7 +650,7 @@ private fun HistoryRail(
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MochiCover(url = song.pic, size = 56.dp, corner = 14.dp)
+                MochiSongCover(song = song, size = 56.dp, corner = 14.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

@@ -35,8 +35,6 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.navigation.MochiNavHost
-import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.theme.MochiTheme
@@ -68,7 +66,11 @@ internal data class SettingsState(
 internal class SettingsActions(
     val onBack: () -> Unit,
     val onNeteaseAccount: () -> Unit,
-    val onBiliAccount: () -> Unit,
+    val onNeteasePhoneCodeLogin: () -> Unit,
+    val onNeteaseCookieLogin: () -> Unit,
+    val onNeteaseLogout: () -> Unit,
+    val onBiliLogin: () -> Unit,
+    val onBiliLogout: () -> Unit,
     val onBackup: () -> Unit,
     val onLyricFontSize: () -> Unit,
     val onGradientBrightness: () -> Unit,
@@ -95,13 +97,6 @@ internal class SettingsActions(
  * @param neteaseIcon 网易云图标（drawable）
  * @param biliIcon B 站图标（drawable）
  */
-/** 设置内部的四个路由前缀，挂在资料库同一个 MochiNavHost 上 */
-internal const val RouteSettings = "settings"
-internal const val RouteSettingsAccounts = "settings/accounts"
-internal const val RouteSettingsPlayer = "settings/player"
-internal const val RouteSettingsQuality = "settings/quality"
-internal const val RouteSettingsAbout = "settings/about"
-
 /**
  * 设置的整组路由：根页 + 账号管理 / 全屏播放器 / 音质 / 关于四个二级页。
  *
@@ -121,7 +116,7 @@ internal fun SettingsRoutes(
     biliIcon: Painter
 ) {
     when (route) {
-        RouteSettingsAccounts -> SettingsAccountsPage(
+        AppRoutes.SettingsAccounts -> SettingsAccountsPage(
             state = state,
             actions = actions,
             neteaseIcon = neteaseIcon,
@@ -129,15 +124,15 @@ internal fun SettingsRoutes(
             onBack = { nav.pop() }
         )
 
-        RouteSettingsPlayer -> SettingsPlayerPage(
+        AppRoutes.SettingsPlayer -> SettingsPlayerPage(
             state = state,
             actions = actions,
             onBack = { nav.pop() }
         )
 
-        RouteSettingsQuality -> MochiQualityPage(onBack = { nav.pop() })
+        AppRoutes.SettingsQuality -> MochiQualityPage(onBack = { nav.pop() })
 
-        RouteSettingsAbout -> AboutScreen(
+        AppRoutes.SettingsAbout -> AboutScreen(
             onBack = { nav.pop() },
             appVersion = state.appVersion
         )
@@ -145,10 +140,10 @@ internal fun SettingsRoutes(
         else -> SettingsRootPage(
             state = state,
             actions = actions,
-            onOpenAccounts = { nav.push(RouteSettingsAccounts) },
-            onOpenPlayer = { nav.push(RouteSettingsPlayer) },
-            onOpenQuality = { nav.push(RouteSettingsQuality) },
-            onOpenAbout = { nav.push(RouteSettingsAbout) }
+            onOpenAccounts = { nav.push(AppRoutes.SettingsAccounts) },
+            onOpenPlayer = { nav.push(AppRoutes.SettingsPlayer) },
+            onOpenQuality = { nav.push(AppRoutes.SettingsQuality) },
+            onOpenAbout = { nav.push(AppRoutes.SettingsAbout) }
         )
     }
 }
@@ -297,6 +292,8 @@ private fun SettingsAccountsPage(
     onBack: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    var showNeteaseLoginMethods by remember { mutableStateOf(false) }
+    var showBiliAccountDialog by remember { mutableStateOf(false) }
     ProvideMochiOverscroll {
         MochiLazyLargeTitleScaffold(
             title = "账号管理",
@@ -310,7 +307,7 @@ private fun SettingsAccountsPage(
                         title = "网易云账号",
                         value = if (state.neteaseLoggedIn) "已登录" else "未登录",
                         chevron = true,
-                        onClick = actions.onNeteaseAccount,
+                        onClick = { showNeteaseLoginMethods = true },
                         leading = {
                             Icon(
                                 painter = neteaseIcon,
@@ -323,7 +320,7 @@ private fun SettingsAccountsPage(
                         title = "B站账号",
                         value = state.biliStatus,
                         chevron = true,
-                        onClick = actions.onBiliAccount,
+                        onClick = { showBiliAccountDialog = true },
                         leading = {
                             Icon(
                                 painter = biliIcon,
@@ -338,6 +335,24 @@ private fun SettingsAccountsPage(
             item(key = "tail") { Spacer(Modifier.height(160.dp)) }
         }
     }
+
+    NeteaseLoginMethodDialog(
+        visible = showNeteaseLoginMethods,
+        loggedIn = state.neteaseLoggedIn,
+        onScanLogin = actions.onNeteaseAccount,
+        onPhoneCodeLogin = actions.onNeteasePhoneCodeLogin,
+        onCookieLogin = actions.onNeteaseCookieLogin,
+        onLogout = actions.onNeteaseLogout,
+        onDismiss = { showNeteaseLoginMethods = false }
+    )
+
+    BiliAccountDialog(
+        visible = showBiliAccountDialog,
+        status = state.biliStatus,
+        onLogin = actions.onBiliLogin,
+        onLogout = actions.onBiliLogout,
+        onDismiss = { showBiliAccountDialog = false }
+    )
 }
 
 /** 二级页：全屏播放器设置 */

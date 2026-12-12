@@ -274,6 +274,8 @@ private fun OnboardingContent(
     var consentAccepted by remember { mutableStateOf(false) }
     var openDocument by remember { mutableStateOf<PolicyDocument?>(null) }
     var showPathDialog by remember { mutableStateOf(false) }
+    var showCookieLoginDialog by remember { mutableStateOf(false) }
+    var showPhoneCodeLoginDialog by remember { mutableStateOf(false) }
 
     // 登录、权限都在别的 Activity / 系统页面里改，回到引导页时重读一遍
     var neteaseLoggedIn by remember { mutableStateOf(NeteaseApiService.isLoggedIn) }
@@ -314,16 +316,10 @@ private fun OnboardingContent(
     }
 
     fun requestAllFiles() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-            intent.data = Uri.fromParts("package", context.packageName, null)
-            context.startActivity(intent)
-        } else {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                    .setData(Uri.fromParts("package", context.packageName, null))
-            )
-        }
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                .setData(Uri.fromParts("package", context.packageName, null))
+        )
     }
 
     fun requestBatteryWhitelist() {
@@ -401,7 +397,9 @@ private fun OnboardingContent(
 
                     PAGE_LOGIN -> LoginStep(
                         loggedIn = neteaseLoggedIn,
-                        onLogin = onNeteaseLogin
+                        onLogin = onNeteaseLogin,
+                        onCookieLogin = { showCookieLoginDialog = true },
+                        onPhoneCodeLogin = { showPhoneCodeLoginDialog = true }
                     )
 
                     PAGE_AUDIO -> AudioStep(
@@ -561,6 +559,27 @@ private fun OnboardingContent(
     if (showPathDialog) {
         MochiDownloadPathDialog(visible = true, onDismiss = { showPathDialog = false })
     }
+
+    NeteaseCookieLoginDialog(
+        show = showCookieLoginDialog,
+        onDismiss = { showCookieLoginDialog = false },
+        onLogin = { rawCookie ->
+            val ok = NeteaseApiService.loginByCookie(rawCookie)
+            if (ok) neteaseLoggedIn = true
+            ok
+        }
+    )
+
+    NeteasePhoneCodeLoginDialog(
+        show = showPhoneCodeLoginDialog,
+        onDismiss = { showPhoneCodeLoginDialog = false },
+        onSendCode = { phone -> NeteaseApiService.sendLoginCode(phone) },
+        onLogin = { phone, code ->
+            val ok = NeteaseApiService.loginByPhoneCode(phone, code)
+            if (ok) neteaseLoggedIn = true
+            ok
+        }
+    )
 }
 
 // ────────────────────────────── 页面 ──────────────────────────────
@@ -641,9 +660,12 @@ private fun WelcomeStep() {
 @Composable
 private fun LoginStep(
     loggedIn: Boolean,
-    onLogin: () -> Unit
+    onLogin: () -> Unit,
+    onCookieLogin: () -> Unit,
+    onPhoneCodeLogin: () -> Unit
 ) {
     val scheme = MochiTheme.colorScheme
+    var showLoginMethods by remember { mutableStateOf(false) }
     StepScaffold(
         icon = "person-circle",
         title = "登录网易云",
@@ -655,6 +677,10 @@ private fun LoginStep(
                 .fillMaxWidth()
                 .clip(MochiRoundedRectangle(24.dp))
                 .background(scheme.surfaceContainerHigh)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showLoginMethods = true }
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -685,10 +711,9 @@ private fun LoginStep(
                 )
             }
             MochiIcon(
-                name = if (loggedIn) "checkmark-circle" else "log-in",
-                style = MochiIconStyle.Filled,
-                tint = if (loggedIn) scheme.primary else scheme.onSurfaceVariant,
-                size = 24.dp
+                name = "chevron-forward",
+                tint = scheme.onSurfaceVariant,
+                size = 20.dp
             )
         }
 
@@ -701,21 +726,21 @@ private fun LoginStep(
         Spacer(Modifier.height(24.dp))
 
         MochiButton(
-            onClick = onLogin,
+            onClick = { showLoginMethods = true },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp),
             style = MochiButtonStyle.Filled
         ) {
             MochiIcon(
-                name = if (loggedIn) "sync" else "log-in",
+                name = "log-in",
                 style = MochiIconStyle.Filled,
                 tint = scheme.onPrimary,
                 size = 20.dp
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (loggedIn) "重新登录 / 切换账号" else "登录网易云账号",
+                text = if (loggedIn) "切换登录方式" else "选择登录方式",
                 style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Bold),
                 color = scheme.onPrimary
             )
@@ -752,6 +777,15 @@ private fun LoginStep(
             color = scheme.onSurfaceVariant
         )
     }
+
+    NeteaseLoginMethodDialog(
+        visible = showLoginMethods,
+        loggedIn = loggedIn,
+        onScanLogin = onLogin,
+        onPhoneCodeLogin = onPhoneCodeLogin,
+        onCookieLogin = onCookieLogin,
+        onDismiss = { showLoginMethods = false }
+    )
 }
 
 /** 听感页：播放 / 下载音质 + 播放器进度条样式 */
@@ -956,10 +990,10 @@ private fun HabitsStep(
 }
 
 /**
- * 权限页：只列真正影响听歌体验的四项，每项都能点进去开。
+ * 权限页不自动拉系统权限，只保留手动开启入口。
  *
- * 不弹系统权限框（除了通知，那个必须弹），而是逐项说明「开了有什么好处、不开会怎样」——
- * 一次性连着要一堆权限，是让人直接卸载的最快方式。
+ * 首次进入主页统一自动申请一次基础权限；之后真正用到播放通知、下载目录、
+ * 桌面歌词等能力时，再到对应入口申请。用户也可以在这里主动逐项开启。
  */
 @Composable
 private fun PermissionsStep(
@@ -975,27 +1009,30 @@ private fun PermissionsStep(
     StepScaffold(
         icon = "lock-closed",
         title = "权限与目录",
-        subtitle = "以下权限用于播放与下载，均可稍后在系统设置中开启或关闭。"
+        subtitle = "首次进入主页会统一自动申请一次；也可以在这里直接开启，之后只在功能用到时再申请。"
     ) {
         MochiListSection {
             PermissionRow(
                 icon = "notifications",
                 title = "通知",
                 granted = notificationsGranted,
-                subtitle = "播放控制与下载进度显示在通知栏"
-            ) { onRequestNotification() }
+                subtitle = "播放控制与下载进度显示在通知栏",
+                onClick = onRequestNotification
+            )
             PermissionRow(
                 icon = "folder-open",
                 title = "存储 / 所有文件访问",
                 granted = allFilesGranted,
-                subtitle = "将下载与缓存文件写入公共目录"
-            ) { onRequestAllFiles() }
+                subtitle = "默认公共目录下载使用，自定义目录免申请",
+                onClick = onRequestAllFiles
+            )
             PermissionRow(
                 icon = "battery-charging",
                 title = "后台不被清理",
                 granted = batteryUnrestricted,
-                subtitle = "减少长时间后台播放被系统中断的情况"
-            ) { onRequestBattery() }
+                subtitle = "减少长时间后台播放被系统中断的情况",
+                onClick = onRequestBattery
+            )
             MochiListRow(
                 title = "下载目录",
                 subtitle = "默认 Download/jianyin，可指定其他文件夹",
@@ -1356,7 +1393,7 @@ private fun LoginNudge(onGoLogin: () -> Unit) {
     }
 }
 
-/** 权限行：右边显示「已开启」或「去开启」 */
+/** 权限行：用户主动点击时才触发申请或跳转系统设置。 */
 @Composable
 private fun PermissionRow(
     icon: String,

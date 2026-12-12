@@ -250,7 +250,7 @@ fun MochiStatsPage(
                                         title = song.name,
                                         subtitle = song.artist.takeIf { it.isNotBlank() },
                                         leadingStyle = MochiListLeadingStyle.Tile,
-                                        leading = { MochiCover(url = song.pic, size = 44.dp, corner = 12.dp) },
+                                        leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                         trailing = {
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text(

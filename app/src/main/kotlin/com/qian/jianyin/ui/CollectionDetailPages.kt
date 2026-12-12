@@ -49,18 +49,15 @@ fun CollectionDetailPage(
 /** 页面栈最多叠几层：歌手 → 专辑 → 歌手 这样的来回够用 */
 internal const val CollectionMaxDepth = 4
 
-/** 专辑 / 歌手页在导航栈里的根路由：一张透明空页，栈里只有它时什么都不挡 */
-internal const val CollectionRootRoute = "collections"
-
 /** 详情页在导航栈里的路由，形如 `album/<id>` / `artist/<id>` */
 internal fun CollectionTarget.toRoute(): String = when (this) {
-    is CollectionTarget.Album -> "album/$id"
-    is CollectionTarget.Artist -> "artist/$id"
+    is CollectionTarget.Album -> AppRoutes.album(id)
+    is CollectionTarget.Artist -> AppRoutes.artist(id)
 }
 
 /** 路由还原成详情页的目标对象 */
 internal fun String.toCollectionTarget(): CollectionTarget? = when {
-    startsWith("album/") -> CollectionTarget.Album(removePrefix("album/"))
-    startsWith("artist/") -> CollectionTarget.Artist(removePrefix("artist/"))
+    startsWith(AppRoutes.AlbumPrefix) -> CollectionTarget.Album(removePrefix(AppRoutes.AlbumPrefix))
+    startsWith(AppRoutes.ArtistPrefix) -> CollectionTarget.Artist(removePrefix(AppRoutes.ArtistPrefix))
     else -> null
 }

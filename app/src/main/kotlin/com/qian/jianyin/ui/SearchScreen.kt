@@ -223,22 +223,32 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
     fun downloadSelected() {
         val songs = selectedSongs()
         if (songs.isEmpty()) return
+        val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+            DownloadSettingsStore.getCustomUri(context)
+        } else null
+        if (!PermissionManager.ensureDownloadStorage(context, customUri)) return
         scope.launch {
-            val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                DownloadSettingsStore.getCustomUri(context)
-            } else null
             DownloadStateManager.startDownload(songs.size)
-            DownloadManager.downloadSongs(context, songs, customUri) { index, _, songName, progress ->
-                DownloadStateManager.updateCurrentSong(index, songName)
-                DownloadStateManager.updateProgress(progress)
-            }.onSuccess { downloaded ->
+            DownloadManager.downloadSongs(
+                context = context,
+                songs = songs,
+                customUri = customUri,
+                progressCallback = { index, _, songName, progress ->
+                    DownloadStateManager.updateCurrentSong(index, songName)
+                    DownloadStateManager.updateProgress(progress)
+                }
+            ).onSuccess { downloaded ->
                 val successCount = downloaded.count { it.startsWith("下载完成") }
                 Toast.makeText(context, "下载完成：成功 $successCount 首", Toast.LENGTH_LONG).show()
                 DownloadStateManager.downloadComplete()
                 exitSelection()
             }.onFailure { e ->
-                Toast.makeText(context, "下载失败：${e.message}", Toast.LENGTH_SHORT).show()
-                DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                if (DownloadStateManager.isCancelled) {
+                    DownloadStateManager.downloadCancelled()
+                } else {
+                    Toast.makeText(context, "下载失败：${e.message}", Toast.LENGTH_SHORT).show()
+                    DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                }
             }
         }
     }
@@ -637,7 +647,7 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
 private fun SearchRowCover(song: Song, playing: Boolean) {
     val scheme = MochiTheme.colorScheme
     Box(Modifier.size(SearchCoverSize)) {
-        MochiCover(url = song.pic, size = SearchCoverSize, corner = 12.dp)
+        MochiSongCover(song = song, size = SearchCoverSize, corner = 12.dp)
         if (playing) {
             Box(
                 Modifier

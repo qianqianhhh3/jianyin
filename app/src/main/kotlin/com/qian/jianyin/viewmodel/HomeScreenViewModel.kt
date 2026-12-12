@@ -11,6 +11,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.qian.jianyin.netease.NeteasePlaylistResult
 import com.qian.jianyin.netease.NeteaseSongSearchResult
@@ -66,6 +68,7 @@ class HomeScreenViewModel(application: Application) : AndroidViewModel(applicati
         private set
 
     val refreshTrigger = mutableIntStateOf(0)
+    private val dailyLoadMutex = Mutex()
 
     init {
         loadAll(forceDailyRecommend = false)
@@ -121,6 +124,10 @@ class HomeScreenViewModel(application: Application) : AndroidViewModel(applicati
      * - 请求失败：有当天缓存就继续用缓存，没有才把错误抛到 UI。
      */
     private suspend fun loadDailyRecommend(forceRefresh: Boolean) {
+        dailyLoadMutex.withLock { loadDailyRecommendLocked(forceRefresh) }
+    }
+
+    private suspend fun loadDailyRecommendLocked(forceRefresh: Boolean) {
         val context = getApplication<Application>()
         if (!NeteaseApiService.isLoggedIn) {
             uiState = uiState.copy(
@@ -158,7 +165,7 @@ class HomeScreenViewModel(application: Application) : AndroidViewModel(applicati
             val songs = withContext(Dispatchers.IO) {
                 NeteaseApiService.getDailyRecommendSongs(DAILY_RECOMMEND_LIMIT)
             }
-            val date = DailyFeedStore.today()
+            val date = DailyFeedStore.contentDay()
             DailyFeedStore.save(context, DailyFeedStore.FEED_DAILY, date, songs)
             uiState = uiState.copy(
                 dailyRecommend = DailyRecommendState(

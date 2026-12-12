@@ -16,6 +16,11 @@ object DownloadStateManager {
     var currentProgress by mutableStateOf(0f)
     var currentSongName by mutableStateOf("")
     var errorMessage by mutableStateOf("")
+    var isCancelled by mutableStateOf(false)
+        private set
+    /** 下载成功后自增，列表里的「已下载」徽章据此重新检查文件。 */
+    var downloadedVersion by mutableStateOf(0)
+        private set
     
     /**
      * 重置下载状态
@@ -27,13 +32,16 @@ object DownloadStateManager {
         currentProgress = 0f
         currentSongName = ""
         errorMessage = ""
+        isCancelled = false
     }
     
     /**
      * 开始下载
      */
     fun startDownload(total: Int) {
+        DownloadCancellation.begin()
         isDownloading = true
+        isCancelled = false
         totalSongs = total
         currentSongIndex = 0
         currentProgress = 0f
@@ -62,7 +70,24 @@ object DownloadStateManager {
      */
     fun downloadComplete() {
         isDownloading = false
+        isCancelled = false
         currentProgress = 1f
+        downloadedVersion++
+    }
+
+    /** 用户主动取消：先断网，再由下载协程回滚半截文件并结束。 */
+    fun cancelDownload() {
+        if (!isDownloading || isCancelled) return
+        isCancelled = true
+        DownloadCancellation.cancel()
+    }
+
+    /** 下载协程已经退出，可以安全关掉弹窗。 */
+    fun downloadCancelled() {
+        isDownloading = false
+        isCancelled = true
+        currentProgress = 0f
+        errorMessage = ""
     }
     
     /**
@@ -70,6 +95,7 @@ object DownloadStateManager {
      */
     fun downloadFailed(message: String) {
         isDownloading = false
+        isCancelled = false
         errorMessage = message
     }
 }

@@ -71,7 +71,7 @@ internal class PlaylistDetailHost(
         name = playlist.name
         songs.clear()
         songs.addAll(playlist.songs)
-        nav.push("playlist/${playlist.id}")
+        nav.push(AppRoutes.playlist(playlist.id))
         // 先把本地那批铺上去（秒开，不遮骨架），再后台真拉一次：
         // 刚在云端加的歌就是靠这一步出现的，不用退出重进
         scope.launch {
@@ -92,7 +92,7 @@ internal class PlaylistDetailHost(
         songs.clear()
         songs.addAll(localSongs)
         isLoading = false
-        nav.push("playlist/$id")
+        nav.push(AppRoutes.playlist(id))
     }
 
     /**
@@ -107,7 +107,7 @@ internal class PlaylistDetailHost(
         isLoading = true
         isSelectionMode = false
         selectedSongs = emptySet()
-        nav.push("playlist/$id")
+        nav.push(AppRoutes.playlist(id))
         scope.launch {
             val fetched = PlaylistSyncManager.fetchPlaylist(id, context)
             if (fetched != null) {
@@ -154,7 +154,6 @@ internal class PlaylistDetailHost(
                         selectedSongs = emptySet()
                     }
 
-                    vm.isPlayerSheetVisible.value -> vm.isPlayerSheetVisible.value = false
                     else -> nav.pop()
                 }
             },
@@ -193,31 +192,42 @@ internal class PlaylistDetailHost(
             onDownload = {
                 val toDownload = selectedSongs.mapNotNull { songs.getOrNull(it) }
                 if (toDownload.isNotEmpty()) {
-                    scope.launch {
-                        val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
-                            DownloadSettingsStore.getCustomUri(context)
-                        } else null
-                        DownloadStateManager.startDownload(toDownload.size)
-                        DownloadManager.downloadSongs(context, toDownload, customUri) { index, total, songName, progress ->
-                            DownloadStateManager.updateCurrentSong(index, songName)
-                            DownloadStateManager.updateProgress(progress)
-                        }.onSuccess { results ->
-                            val successCount = results.count { it.startsWith("下载完成") }
-                            Toast.makeText(
-                                context,
-                                "下载完成：成功 $successCount 首",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            DownloadStateManager.downloadComplete()
-                            isSelectionMode = false
-                            selectedSongs = emptySet()
-                        }.onFailure { e ->
-                            Toast.makeText(
-                                context,
-                                "下载失败：${e.message}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                    val customUri = if (DownloadSettingsStore.isUsingCustomPath(context)) {
+                        DownloadSettingsStore.getCustomUri(context)
+                    } else null
+                    if (PermissionManager.ensureDownloadStorage(context, customUri)) {
+                        scope.launch {
+                            DownloadStateManager.startDownload(toDownload.size)
+                            DownloadManager.downloadSongs(
+                                context = context,
+                                songs = toDownload,
+                                customUri = customUri,
+                                progressCallback = { index, total, songName, progress ->
+                                    DownloadStateManager.updateCurrentSong(index, songName)
+                                    DownloadStateManager.updateProgress(progress)
+                                }
+                            ).onSuccess { results ->
+                                val successCount = results.count { it.startsWith("下载完成") }
+                                Toast.makeText(
+                                    context,
+                                    "下载完成：成功 $successCount 首",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                DownloadStateManager.downloadComplete()
+                                isSelectionMode = false
+                                selectedSongs = emptySet()
+                            }.onFailure { e ->
+                                if (DownloadStateManager.isCancelled) {
+                                    DownloadStateManager.downloadCancelled()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "下载失败：${e.message}",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    DownloadStateManager.downloadFailed(e.message ?: "未知错误")
+                                }
+                            }
                         }
                     }
                 }
