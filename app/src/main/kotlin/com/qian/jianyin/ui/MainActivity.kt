@@ -1565,8 +1565,10 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
             val albumId = debugIntent?.getStringExtra("mochi_album")
             if (collectionNav.backStack.size == 1) {
                 when {
-                    !artistId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
-                    !albumId.isNullOrBlank() -> collectionNav.push(CollectionTarget.Album(albumId).toRoute())
+                    !artistId.isNullOrBlank() && isValidCollectionId(artistId) ->
+                        collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
+                    !albumId.isNullOrBlank() && isValidCollectionId(albumId) ->
+                        collectionNav.push(CollectionTarget.Album(albumId).toRoute())
                 }
             }
         }
@@ -1727,10 +1729,13 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
                 FullPlayerScreen(
                     vm = vm,
                     isVisible = playerVisible,
-                    closePlayerEnabled = !collectionNav.canPop,
-                    onClosePlayer = { playerVisible = false },
+                    onBack = {
+                        if (collectionNav.canPop) collectionNav.pop() else playerVisible = false
+                    },
                     refreshPlaylistTrigger = { refreshPlaylistTrigger++ },
-                    onOpenCollection = { target -> collectionNav.push(target.toRoute()) }
+                    onOpenCollection = { target ->
+                        if (target.isValid()) collectionNav.push(target.toRoute())
+                    }
                 )
             }
         }
@@ -1750,12 +1755,12 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
                     vm = vm,
                     onBack = { collectionNav.pop() },
                     onOpenAlbum = { albumId ->
-                        if (collectionNav.backStack.size < CollectionMaxDepth) {
+                        if (collectionNav.backStack.size < CollectionMaxDepth && isValidCollectionId(albumId)) {
                             collectionNav.push(CollectionTarget.Album(albumId).toRoute())
                         }
                     },
                     onOpenArtist = { artistId ->
-                        if (collectionNav.backStack.size < CollectionMaxDepth) {
+                        if (collectionNav.backStack.size < CollectionMaxDepth && isValidCollectionId(artistId)) {
                             collectionNav.push(CollectionTarget.Artist(artistId).toRoute())
                         }
                     }
@@ -1903,8 +1908,7 @@ private fun PillActionButton(
 fun FullPlayerScreen(
     vm: MusicViewModel,
     isVisible: Boolean = true,
-    closePlayerEnabled: Boolean = false,
-    onClosePlayer: () -> Unit = {},
+    onBack: () -> Unit = {},
     refreshPlaylistTrigger: (() -> Unit)? = null,
     onOpenCollection: (CollectionTarget) -> Unit = {}
 ) {
@@ -1932,6 +1936,7 @@ fun FullPlayerScreen(
     LaunchedEffect(song.id, song.source) {
         songAlbumId = ""
         songArtistId = ""
+        songArtists = emptyList()
         if (song.source == SongSource.NETEASE && song.id.isNotBlank()) {
             runCatching { NeteaseApiService.getSongDetail(song.id) }.getOrNull()?.let { detail ->
                 songAlbumId = detail.albumId
@@ -1967,13 +1972,13 @@ fun FullPlayerScreen(
             }
         } catch (_: CancellationException) { }
     }
-    // 播放器是覆盖层，只在可见时抢占二级页面的 predictive back；关闭后立刻让出返回键
+    // 播放器是最高覆盖层：可见时优先处理返回，先退出歌手/专辑详情，再关闭播放器，最后才轮到下层歌单
     PredictiveBackHandler(
-        enabled = isVisible && closePlayerEnabled && !showMoreMenu && !showQueue
+        enabled = isVisible && !showMoreMenu && !showQueue
     ) { progress: Flow<BackEventCompat> ->
         try {
             progress.collect { /* system preview */ }
-            onClosePlayer()
+            onBack()
         } catch (_: CancellationException) { }
     }
     // 倍速 / 播放模式弹窗的返回键由 MochiDialog 自己接管（默认 dismissOnBack），这里不再重复注册 BackHandler
@@ -2761,9 +2766,10 @@ fun FullPlayerScreen(
                                 )
                             }
 
-                            val hasAlbum = song.source == SongSource.NETEASE && songAlbumId.isNotBlank()
+                            val validArtists = songArtists.filter { isValidCollectionId(it.first) }
+                            val hasAlbum = song.source == SongSource.NETEASE && isValidCollectionId(songAlbumId)
                             val hasArtist = song.source == SongSource.NETEASE &&
-                                (songArtistId.isNotBlank() || songArtists.isNotEmpty())
+                                (isValidCollectionId(songArtistId) || validArtists.isNotEmpty())
                             if (hasAlbum) {
                                 MochiListRow(
                                     title = "前往专辑",
@@ -2780,22 +2786,22 @@ fun FullPlayerScreen(
                             if (hasArtist) {
                                 MochiListRow(
                                     title = "前往歌手",
-                                    subtitle = if (songArtists.size > 1) {
-                                        "${song.artist}（${songArtists.size} 位）"
+                                    subtitle = if (validArtists.size > 1) {
+                                        "${song.artist}（${validArtists.size} 位）"
                                     } else {
                                         song.artist
                                     },
                                     chevron = true,
                                     onClick = {
                                         showMoreMenu = false
-                                        if (songArtists.size > 1) {
+                                        if (validArtists.size > 1) {
                                             showArtistPicker = true
                                         } else {
-                                            onOpenCollection(
-                                                CollectionTarget.Artist(
-                                                    songArtists.firstOrNull()?.first ?: songArtistId
-                                                )
-                                            )
+                                            val artistId = validArtists.firstOrNull()?.first
+                                                ?: songArtistId.takeIf { isValidCollectionId(it) }
+                                            if (artistId != null) {
+                                                onOpenCollection(CollectionTarget.Artist(artistId))
+                                            }
                                         }
                                     },
                                     leadingStyle = MochiListLeadingStyle.Tile,
@@ -3078,7 +3084,7 @@ fun FullPlayerScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
                     )
-                    songArtists.forEach { (artistId, artistName) ->
+                    songArtists.filter { isValidCollectionId(it.first) }.forEach { (artistId, artistName) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

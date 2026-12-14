@@ -12,6 +12,14 @@ sealed class CollectionTarget {
     data class Artist(val id: String) : CollectionTarget()
 }
 
+internal fun isValidCollectionId(id: String): Boolean =
+    id.trim().toLongOrNull()?.let { it > 0L } == true
+
+internal fun CollectionTarget.isValid(): Boolean = when (this) {
+    is CollectionTarget.Album -> isValidCollectionId(id)
+    is CollectionTarget.Artist -> isValidCollectionId(id)
+}
+
 /**
  * 专辑 / 歌手详情页入口：两条路径都用 mochi 组件重写过
  *

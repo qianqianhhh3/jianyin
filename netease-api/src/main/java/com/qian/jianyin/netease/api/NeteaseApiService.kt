@@ -32,6 +32,12 @@ object NeteaseApiService {
         val createdAt: Long
     )
 
+    private data class ArtistCandidate(
+        val id: String,
+        val name: String,
+        val aliases: List<String>
+    )
+
     fun init(context: Context) {
         appContext = context.applicationContext
         cookieRepository = NeteaseCookieRepository(appContext!!)
@@ -177,11 +183,11 @@ object NeteaseApiService {
 
                 val artistsArray = songJson.optJSONArray("ar")
                 val artist = parseArtists(artistsArray).joinToString("/")
-                val artistId = artistsArray?.optJSONObject(0)?.optString("id", "").orEmpty()
+                val artistId = parseFirstValidArtistId(artistsArray)
 
                 val album = songJson.optJSONObject("al")
                 val albumName = (album?.optString("name", "") ?: "").cleanNullText()
-                val albumId = album?.optString("id", "") ?: ""
+                val albumId = (album?.optString("id", "") ?: "").toPositiveId()
                 val picUrl = (album?.optString("picUrl", "") ?: "").cleanNullText()
 
                 val durationMs = songJson.optLong("dt", 0)
@@ -253,10 +259,24 @@ object NeteaseApiService {
         return artists
     }
 
+    private fun String.toPositiveId(): String =
+        trim().toLongOrNull()?.takeIf { it > 0L }?.toString().orEmpty()
+
+    private fun parseFirstValidArtistId(artistsArray: JSONArray?): String {
+        if (artistsArray == null) return ""
+        for (i in 0 until artistsArray.length()) {
+            val id = artistsArray.optJSONObject(i)?.optString("id", "").orEmpty().toPositiveId()
+            if (id.isNotBlank()) return id
+        }
+        return ""
+    }
+
     suspend fun getSongDetail(songId: String): NeteaseSongSearchResult? = withContext(Dispatchers.IO) {
+        val validSongId = songId.toPositiveId()
+        if (validSongId.isBlank()) return@withContext null
         try {
-            val response = client.getSongDetail(listOf(songId.toLong()))
-            parseSongDetail(response, songId)
+            val response = client.getSongDetail(listOf(validSongId.toLong()))
+            parseSongDetail(response, validSongId)
         } catch (e: Exception) {
             android.util.Log.e("NeteaseApi", "artistDetail failed: ${e.message}", e)
             null
@@ -275,12 +295,12 @@ object NeteaseApiService {
 
             val artistsArray = songJson.optJSONArray("ar")
             val artist = parseArtists(artistsArray).joinToString("/")
-            val artistId = artistsArray?.optJSONObject(0)?.optString("id", "").orEmpty()
+            val artistId = parseFirstValidArtistId(artistsArray)
 
             // song/detail 返回的是 al，不是 album；两种键都认，否则专辑 id 会丢
             val album = songJson.optJSONObject("al") ?: songJson.optJSONObject("album")
             val albumName = (album?.optString("name", "") ?: "").cleanNullText()
-            val albumId = album?.optString("id", "") ?: ""
+            val albumId = (album?.optString("id", "") ?: "").toPositiveId()
             val picUrl = album?.optString("picUrl", "") ?: album?.optString("blurPicUrl", "") ?: ""
 
             val durationMs = songJson.optLong("dt", 0)
@@ -321,7 +341,7 @@ object NeteaseApiService {
                     if (index > 0) {
                         android.util.Log.w("NeteaseApi", "getSongUrl: 音质降级 $qualityLevel -> $quality")
                     }
-                    return@withContext playbackInfo
+                    return@withContext playbackInfo.copy(quality = quality)
                 }
                 // 需要登录，不重试
                 if (isRequiresLogin(response)) break
@@ -340,7 +360,8 @@ object NeteaseApiService {
 
     data class PlaybackUrlInfo(
         val url: String?,
-        val isPreview: Boolean = false
+        val isPreview: Boolean = false,
+        val quality: String? = null
     )
 
     suspend fun getSongDownloadUrl(songId: String, level: String = "lossless"): DownloadUrlInfo? = withContext(Dispatchers.IO) {
@@ -486,31 +507,109 @@ object NeteaseApiService {
      * @param songId 歌曲 id
      */
     suspend fun getSongArtists(songId: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-        if (songId.isBlank()) return@withContext emptyList()
+        val validSongId = songId.toPositiveId()
+        if (validSongId.isBlank()) return@withContext emptyList()
         try {
-            val raw = client.getSongDetail(listOf(songId.toLong()))
+            val raw = client.getSongDetail(listOf(validSongId.toLong()))
             val songs = JSONObject(raw).optJSONArray("songs") ?: return@withContext emptyList()
             val song = songs.optJSONObject(0) ?: return@withContext emptyList()
             val artists = song.optJSONArray("ar") ?: song.optJSONArray("artists") ?: return@withContext emptyList()
-            buildList {
-                for (i in 0 until artists.length()) {
-                    val item = artists.optJSONObject(i) ?: continue
-                    val id = item.optString("id", "")
-                    val name = item.optString("name", "")
-                    if (id.isNotBlank() && name.isNotBlank()) add(id to name)
-                }
+            val resolved = mutableListOf<Pair<String, String>>()
+            for (i in 0 until artists.length()) {
+                val item = artists.optJSONObject(i) ?: continue
+                val rawId = item.optString("id", "").toPositiveId()
+                val name = item.optString("name", "").cleanNullText().trim()
+                if (name.isBlank()) continue
+                val id = rawId.ifBlank { resolveArtistIdByName(name) }
+                if (id.isNotBlank()) resolved.add(id to name)
             }
+            resolved.distinctBy { it.first }
         } catch (e: Exception) {
             android.util.Log.e("NeteaseApi", "songArtists failed: ${e.message}", e)
             emptyList()
         }
     }
 
+    private suspend fun resolveArtistIdByName(artistName: String): String {
+        val query = artistName.cleanNullText().trim()
+        if (query.isBlank()) return ""
+        return try {
+            val response = client.searchSongs(
+                keyword = query,
+                limit = 10,
+                type = 100,
+                usePersistedCookies = isLoggedIn
+            )
+            val artists = JSONObject(response)
+                .optJSONObject("result")
+                ?.optJSONArray("artists")
+                ?: return ""
+            val candidates = mutableListOf<ArtistCandidate>()
+            for (i in 0 until artists.length()) {
+                val item = artists.optJSONObject(i) ?: continue
+                val id = item.optString("id", "").toPositiveId()
+                val name = item.optString("name", "").cleanNullText().trim()
+                if (id.isBlank() || name.isBlank()) continue
+                val aliases = mutableListOf<String>()
+                val aliasArray = item.optJSONArray("alias")
+                if (aliasArray != null) {
+                    for (j in 0 until aliasArray.length()) {
+                        aliasArray.optString(j).cleanNullText().trim()
+                            .takeIf { it.isNotBlank() }?.let { aliases.add(it) }
+                    }
+                }
+                candidates.add(ArtistCandidate(id, name, aliases))
+            }
+            findBestArtistCandidate(candidates, query)?.id.orEmpty()
+        } catch (e: Exception) {
+            android.util.Log.e("NeteaseApi", "resolveArtistIdByName failed: ${e.message}", e)
+            ""
+        }
+    }
+
+    private fun findBestArtistCandidate(
+        candidates: List<ArtistCandidate>,
+        query: String
+    ): ArtistCandidate? {
+        val normalizedQuery = normalizeNameForMatch(query)
+        if (normalizedQuery.isBlank()) return null
+        return candidates
+            .map { it to artistMatchScore(it, normalizedQuery) }
+            .filter { it.second > 0 }
+            .maxByOrNull { it.second }
+            ?.first
+    }
+
+    private fun artistMatchScore(candidate: ArtistCandidate, normalizedQuery: String): Int {
+        var best = 0
+        val names = buildList {
+            add(candidate.name)
+            addAll(candidate.aliases)
+        }
+        for (name in names) {
+            val normalizedName = normalizeNameForMatch(name)
+            if (normalizedName.isBlank()) continue
+            val score = when {
+                normalizedName == normalizedQuery -> 100
+                normalizedName.startsWith(normalizedQuery) -> 80
+                normalizedQuery.startsWith(normalizedName) -> 70
+                normalizedName.contains(normalizedQuery) || normalizedQuery.contains(normalizedName) -> 50
+                else -> 0
+            }
+            if (score > best) best = score
+        }
+        return best
+    }
+
+    private fun normalizeNameForMatch(raw: String): String =
+        raw.cleanNullText().trim().lowercase().filterNot { it.isWhitespace() }
+
     suspend fun getAlbumDetail(albumId: String): NeteaseAlbumDetail? = withContext(Dispatchers.IO) {
-        if (albumId.isBlank()) return@withContext null
+        val validAlbumId = albumId.toPositiveId()
+        if (validAlbumId.isBlank()) return@withContext null
         try {
-            val response = client.callEApi("/v1/album/$albumId", emptyMap(), usePersistedCookies = isLoggedIn)
-            android.util.Log.d("NeteaseApi", "albumDetail id=$albumId raw: ${response.take(200)}")
+            val response = client.callEApi("/v1/album/$validAlbumId", emptyMap(), usePersistedCookies = isLoggedIn)
+            android.util.Log.d("NeteaseApi", "albumDetail id=$validAlbumId raw: ${response.take(200)}")
             val root = JSONObject(response)
             if (root.optInt("code", 200) !in 200..299) return@withContext null
             val album = root.optJSONObject("album") ?: return@withContext null
@@ -525,11 +624,11 @@ object NeteaseApiService {
             val artistObj = album.optJSONArray("artists")?.optJSONObject(0) ?: album.optJSONObject("artist")
             val artistRaw = album.opt("artist")
             NeteaseAlbumDetail(
-                id = album.optString("id", albumId),
+                id = album.optString("id", validAlbumId).toPositiveId().ifBlank { validAlbumId },
                 name = pickText(album.opt("name")),
                 picUrl = pickText(album.opt("picUrl")).ifBlank { pickText(album.opt("blurPicUrl")) },
                 artist = pickText(artistRaw).ifBlank { pickText(artistObj) },
-                artistId = pickText(artistRaw, "id").ifBlank { pickText(artistObj, "id") },
+                artistId = pickText(artistRaw, "id").ifBlank { pickText(artistObj, "id") }.toPositiveId(),
                 description = cleanDescription(album.optString("description", ""))
                     ?: cleanDescription(album.optString("briefDesc", "")),
                 publishTime = album.optLong("publishTime", 0L),
@@ -549,10 +648,11 @@ object NeteaseApiService {
      * @return 歌手元数据与热门歌曲，失败返回 null
      */
     suspend fun getArtistDetail(artistId: String): NeteaseArtistDetail? = withContext(Dispatchers.IO) {
-        if (artistId.isBlank()) return@withContext null
+        val validArtistId = artistId.toPositiveId()
+        if (validArtistId.isBlank()) return@withContext null
         try {
-            val response = client.callEApi("/v1/artist/$artistId", emptyMap(), usePersistedCookies = isLoggedIn)
-            android.util.Log.d("NeteaseApi", "artistDetail id=$artistId raw: ${response.take(200)}")
+            val response = client.callEApi("/v1/artist/$validArtistId", emptyMap(), usePersistedCookies = isLoggedIn)
+            android.util.Log.d("NeteaseApi", "artistDetail id=$validArtistId raw: ${response.take(200)}")
             val root = JSONObject(response)
             if (root.optInt("code", 200) !in 200..299) return@withContext null
             val artist = root.optJSONObject("artist") ?: return@withContext null
@@ -573,7 +673,7 @@ object NeteaseApiService {
             // 作品列表单独一条请求（与 MeloX 的 /api/artist/albums/{id} 一致）
             val albums = runCatching {
                 val albumsRaw = client.callEApi(
-                    "/artist/albums/$artistId",
+                    "/artist/albums/$validArtistId",
                     mapOf("limit" to 100, "offset" to 0, "total" to true),
                     usePersistedCookies = isLoggedIn
                 )
@@ -581,7 +681,7 @@ object NeteaseApiService {
                 buildList {
                     for (i in 0 until albumsJson.length()) {
                         val item = albumsJson.optJSONObject(i) ?: continue
-                        val albumItemId = item.optString("id", "")
+                        val albumItemId = item.optString("id", "").toPositiveId()
                         if (albumItemId.isBlank()) continue
                         val albumArtists = item.optJSONArray("artists") ?: item.optJSONArray("ar")
                         val albumArtist = buildList {
@@ -612,7 +712,7 @@ object NeteaseApiService {
                 emptyList()
             }
             NeteaseArtistDetail(
-                id = artist.optString("id", artistId),
+                id = artist.optString("id", validArtistId).toPositiveId().ifBlank { validArtistId },
                 name = artist.optString("name", ""),
                 picUrl = artist.optString("picUrl", "").ifBlank { artist.optString("img1v1Url", "") },
                 alias = alias,
@@ -884,10 +984,10 @@ object NeteaseApiService {
 
         val artistsArray = t.optJSONArray("ar") ?: t.optJSONArray("artists")
         val artist = parseArtists(artistsArray).joinToString("/")
-        val artistId = artistsArray?.optJSONObject(0)?.optString("id", "").orEmpty()
+        val artistId = parseFirstValidArtistId(artistsArray)
         val album = t.optJSONObject("al") ?: t.optJSONObject("album")
         val albumName = (album?.optString("name", "") ?: "").cleanNullText()
-        val albumId = album?.optString("id", "") ?: ""
+        val albumId = (album?.optString("id", "") ?: "").toPositiveId()
         val picUrl = (album?.optString("picUrl", "") ?: "").cleanNullText()
         val durationMs = t.optLong("dt", 0)
 

@@ -136,7 +136,8 @@ internal fun MochiCover(
     size: Dp,
     corner: Dp = size * 0.2237f,
     modifier: Modifier = Modifier,
-    downloaded: Boolean = false
+    downloaded: Boolean = false,
+    badgeInsideCover: Boolean = false
 ) {
     val context = LocalContext.current
     Box(
@@ -159,11 +160,20 @@ internal fun MochiCover(
             }
         }
         if (downloaded) {
-            val badgeSize = (size * 0.34f).coerceIn(14.dp, 18.dp)
+            val badgeSize = if (badgeInsideCover) {
+                (size * 0.34f).coerceIn(14.dp, 18.dp)
+            } else {
+                (size * 0.42f).coerceIn(16.dp, 22.dp)
+            }
+            val badgeOffset = if (badgeInsideCover) {
+                -(badgeSize * 0.12f)
+            } else {
+                badgeSize * 0.58f
+            }
             DownloadedSongBadge(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = -(badgeSize * 0.12f), y = -(badgeSize * 0.12f))
+                    .offset(x = badgeOffset, y = badgeOffset)
                     .size(badgeSize)
             )
         }
@@ -179,7 +189,8 @@ internal fun MochiSongCover(
     song: Song,
     size: Dp,
     corner: Dp = size * 0.2237f,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeInsideCover: Boolean = false
 ) {
     val context = LocalContext.current
     val refresh = DownloadStateManager.downloadedVersion
@@ -203,7 +214,8 @@ internal fun MochiSongCover(
         size = size,
         corner = corner,
         modifier = modifier,
-        downloaded = downloaded
+        downloaded = downloaded,
+        badgeInsideCover = badgeInsideCover
     )
 }
 

@@ -44,7 +44,6 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.content.mochiAnimateHeight
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListLeadingStyle
@@ -177,8 +176,8 @@ private fun AlbumScaffold(
                     MochiListRow(
                         title = "艺人",
                         value = artistName,
-                        chevron = album.artistId.isNotBlank(),
-                        onClick = album.artistId.takeIf { it.isNotBlank() }
+                        chevron = isValidCollectionId(album.artistId),
+                        onClick = album.artistId.takeIf { isValidCollectionId(it) }
                             ?.let { id -> { onOpenArtist(id) } }
                     )
                 }
@@ -210,7 +209,6 @@ private fun AlbumScaffold(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .mochiAnimateHeight()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null

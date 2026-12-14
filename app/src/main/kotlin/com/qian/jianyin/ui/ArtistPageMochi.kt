@@ -53,7 +53,6 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurText
-import ui.feice.mochi.effect.content.mochiAnimateHeight
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.mask.mochiScrollFadeMask
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
@@ -209,7 +208,6 @@ private fun ArtistScaffold(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .mochiAnimateHeight()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null

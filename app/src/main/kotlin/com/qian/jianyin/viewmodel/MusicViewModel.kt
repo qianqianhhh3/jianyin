@@ -55,6 +55,7 @@ import com.qian.jianyin.util.VibrationManager
 import android.widget.Toast
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 播放页可见时的位置快照周期。
@@ -125,6 +126,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     
     // 标记用户是否主动暂停
     private var userPaused = false
+
+    // 正在后台写入的缓存任务，避免同一首歌重复下载
+    private val cacheTasks = ConcurrentHashMap<String, Job>()
+
+    // 网易云接口实际返回的音质（可能因版权降级），供后台缓存写入准确元数据
+    private val resolvedUrlQualities = ConcurrentHashMap<String, String>()
 
     // 进度与歌词
     val currentLrc = mutableStateListOf<LyricEntry>()
@@ -1346,23 +1353,140 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         isSearching.value = false
     }
 
+    private fun cacheSongInBackground(
+        song: Song,
+        streamUrl: String,
+        force: Boolean,
+        includeLyrics: Boolean,
+        tag: String,
+        quality: String? = null
+    ) {
+        if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) {
+            Log.w("MusicVM", "缓存($tag)跳过，非网络音频地址: ${song.name}")
+            return
+        }
+        val key = "${song.id}|${song.name}|${song.artist}"
+        if (cacheTasks[key]?.isActive == true) {
+            Log.d("MusicVM", "缓存任务进行中($tag)，跳过重复任务: ${song.name}")
+            return
+        }
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                Log.d("MusicVM", "开始缓存($tag): ${song.name}")
+                val lrcContent = if (includeLyrics) fetchLyricsForCache(song) else null
+                val result = CacheManager.cacheSong(
+                    context = getApplication(),
+                    song = song,
+                    mp3Url = streamUrl,
+                    coverUrl = song.pic,
+                    lrcContent = lrcContent,
+                    quality = quality,
+                    force = force
+                )
+                result.onSuccess {
+                    Log.d("MusicVM", "缓存完成($tag): ${song.name}: $it")
+                }.onFailure {
+                    Log.e("MusicVM", "缓存失败($tag): ${song.name}", it)
+                }
+            } catch (e: Exception) {
+                Log.e("MusicVM", "缓存异常($tag): ${song.name}", e)
+            } finally {
+                cacheTasks.remove(key)
+            }
+        }
+        cacheTasks[key] = job
+    }
+
+    private fun scheduleCacheAfterPlayback(
+        song: Song,
+        streamUrl: String,
+        cacheCheck: CacheManager.AudioCacheCheck?,
+        quality: String? = null,
+        includeLyrics: Boolean = true,
+        tagPrefix: String = "自动缓存",
+        allowAutoCache: Boolean = true
+    ) {
+        if (song.isLocal) return
+        if (song.isPreview) return
+        if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) return
+
+        val actualQuality = quality ?: resolvedUrlQualities.remove(streamUrl)
+        if (cacheCheck?.needsRebuild == true) {
+            val tag = if (cacheCheck.qualityUpgradeNeeded) "音质升级重建" else "损坏重建"
+            cacheSongInBackground(
+                song = song,
+                streamUrl = streamUrl,
+                force = true,
+                includeLyrics = includeLyrics,
+                tag = tag,
+                quality = actualQuality
+            )
+            return
+        }
+        if (cacheCheck?.exists == true) {
+            resolvedUrlQualities.remove(streamUrl)
+            return
+        }
+        if (!allowAutoCache) {
+            return
+        }
+
+        val context = getApplication<Application>()
+        if (!DownloadSettingsStore.isAutoCacheEnabled(context)) {
+            resolvedUrlQualities.remove(streamUrl)
+            return
+        }
+        val statsManager = MusicStatsManager(context)
+        val playCount = statsManager.getPlayCountMap()[song.id.ifBlank { song.url }] ?: 0
+        if (playCount > 3) {
+            cacheSongInBackground(
+                song = song,
+                streamUrl = streamUrl,
+                force = false,
+                includeLyrics = includeLyrics,
+                tag = tagPrefix,
+                quality = actualQuality
+            )
+        } else {
+            resolvedUrlQualities.remove(streamUrl)
+        }
+    }
+
+    private fun neteaseFallbackSong(song: Song, cacheCheck: CacheManager.AudioCacheCheck): Song {
+        if (!cacheCheck.valid) return song.copy(url = "")
+        val fallbackPath = cacheCheck.fallbackPath ?: return song.copy(url = "")
+        val fallbackUrl = "file://$fallbackPath"
+        if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+        resolvedUrlQualities[fallbackUrl] = "fallback"
+        return song.copy(url = fallbackUrl)
+    }
+
     private suspend fun fetchNeteaseSongUrl(song: Song): Song {
         if (song.source != SongSource.NETEASE) {
             if (song.url.isNotBlank()) return song
             return song
         }
 
+        val context = getApplication<Application>()
+        val qualityLevel = DownloadSettingsStore.getPlayQuality(context)
+        val cacheCheck = CacheManager.inspectAudioCache(
+            context = context,
+            song = song,
+            requiredQuality = qualityLevel,
+            forceRecheck = true
+        )
+        if (cacheCheck.usablePath != null) {
+            Log.d(
+                "MusicVM",
+                "fetchNeteaseSongUrl: 使用有效缓存: ${song.name}, quality=${cacheCheck.quality ?: "unknown"}"
+            )
+            return song.copy(url = "file://${cacheCheck.usablePath}")
+        }
+        if (cacheCheck.needsRebuild) {
+            Log.w("MusicVM", "fetchNeteaseSongUrl: 缓存不可用(${cacheCheck.reason})，暂用网络流并重建: ${song.name}")
+        }
+
         return try {
-            val context = getApplication<Application>()
-            
-            // 优先检查本地缓存
-            val cachedMp3Path = CacheManager.getCachedMp3Path(context, song)
-            if (cachedMp3Path != null) {
-                Log.d("MusicVM", "fetchNeteaseSongUrl: 使用缓存文件: ${song.name}")
-                return song.copy(url = "file://$cachedMp3Path")
-            }
-            
-            val qualityLevel = DownloadSettingsStore.getPlayQuality(context)
             Log.d("MusicVM", "fetchNeteaseSongUrl: 开始获取URL，songId=${song.id}, quality=$qualityLevel")
             val playbackInfo = NeteaseApiService.getSongUrl(song.id, qualityLevel)
             Log.d("MusicVM", "fetchNeteaseSongUrl: 获取结果，url=${playbackInfo.url ?: "null"}, isPreview=${playbackInfo.isPreview}")
@@ -1376,6 +1500,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val backupUrl = fetchBackupAudioUrl(song.id, backupApiUrl)
                 if (backupUrl.isNotBlank()) {
                     Log.d("MusicVM", "fetchNeteaseSongUrl: 备用音源获取成功: ${song.name}")
+                    if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+                    resolvedUrlQualities[backupUrl] = "unknown"
+                    scheduleCacheAfterPlayback(
+                        song = song,
+                        streamUrl = backupUrl,
+                        cacheCheck = cacheCheck,
+                        quality = "unknown",
+                        includeLyrics = true,
+                        tagPrefix = "备用音源缓存",
+                        allowAutoCache = false
+                    )
                     return song.copy(url = backupUrl, isPreview = false)
                 } else {
                     Log.d("MusicVM", "fetchNeteaseSongUrl: 备用音源获取失败: ${song.name}")
@@ -1383,15 +1518,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             
             if (url != null) {
+                val actualQuality = playbackInfo.quality ?: qualityLevel
                 Log.d("MusicVM", "fetchNeteaseSongUrl: 成功获取URL: ${song.name}, isPreview=${playbackInfo.isPreview}")
+                if (!playbackInfo.isPreview) {
+                    if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+                    resolvedUrlQualities[url] = actualQuality
+                    scheduleCacheAfterPlayback(
+                        song = song,
+                        streamUrl = url,
+                        cacheCheck = cacheCheck,
+                        quality = actualQuality,
+                        includeLyrics = true,
+                        tagPrefix = "自动缓存",
+                        allowAutoCache = false
+                    )
+                }
                 return song.copy(url = url, isPreview = playbackInfo.isPreview)
-            } else {
-                Log.e("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，返回null: ${song.name}")
-                song
             }
+            if (cacheCheck.valid && cacheCheck.fallbackPath != null) {
+                Log.w("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，回退有效旧缓存: ${song.name}")
+                return neteaseFallbackSong(song, cacheCheck)
+            }
+            Log.e("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，返回null: ${song.name}")
+            song.copy(url = "")
         } catch (e: Exception) {
             Log.e("MusicVM", "fetchNeteaseSongUrl: 获取网易云歌曲URL异常: ${song.id}", e)
-            song
+            if (cacheCheck.valid && cacheCheck.fallbackPath != null) {
+                Log.w("MusicVM", "fetchNeteaseSongUrl: 网络异常，回退有效旧缓存: ${song.name}")
+                neteaseFallbackSong(song, cacheCheck)
+            } else {
+                song.copy(url = "")
+            }
         }
     }
 
@@ -1565,7 +1722,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playSong(song, listOf(song))
     }
     
-    private fun startPlaying(song: Song, sourceList: List<Song>? = null) {
+    private fun buildMediaMetadata(song: Song, coverPath: String?): MediaMetadata {
+        return MediaMetadata.Builder()
+            .setTitle(song.name)
+            .setArtist(song.artist)
+            .setArtworkUri(if (coverPath != null) {
+                if (coverPath.startsWith("content://") || coverPath.startsWith("file://")) {
+                    Uri.parse(coverPath)
+                } else {
+                    Uri.fromFile(File(coverPath))
+                }
+            } else if (song.pic.isNotBlank()) {
+                if (song.pic.startsWith("content://") || song.pic.startsWith("file://")) {
+                    Uri.parse(song.pic)
+                } else {
+                    Uri.fromFile(File(song.pic))
+                }
+            } else Uri.EMPTY)
+            .build()
+    }
+
+    private fun startPlaying(
+        song: Song,
+        sourceList: List<Song>? = null,
+        allowNetworkReResolve: Boolean = true,
+        recordPlayStats: Boolean = true
+    ) {
         Log.d("MusicVM", "startPlaying: ${song.name}, sourceList大小=${sourceList?.size ?: "无"}")
         
         // 请求音频焦点
@@ -1625,59 +1807,70 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // 保存播放状态（用于恢复）
         updatePlaybackStateOnPlay()
         
-        // 记录播放次数
-        val statsManager = MusicStatsManager(getApplication())
-        val songKey = song.id.ifBlank { song.url }
-        statsManager.recordPlay(songKey)
+        if (recordPlayStats) {
+            // 记录播放次数
+            val statsManager = MusicStatsManager(getApplication())
+            val songKey = song.id.ifBlank { song.url }
+            statsManager.recordPlay(songKey)
 
-        // 记录用户统计：今日播放数、常听时段
-        val userStats = UserStatsManager(getApplication())
-        userStats.recordPlayToday()
-        userStats.recordPlayHour()
-
-        // 自动缓存逻辑：播放超过3次且未下载过则自动下载
-        checkAutoCache(song)
+            // 记录用户统计：今日播放数、常听时段
+            val userStats = UserStatsManager(getApplication())
+            userStats.recordPlayToday()
+            userStats.recordPlayHour()
+        }
 
         //配置并准备播放器
         try {
             val context = getApplication<Application>()
+            if (!song.isLocal && !song.isBiliVideo && CacheManager.needsDiskValidation(context, song)) {
+                val requiredQuality = if (song.source == SongSource.NETEASE) {
+                    DownloadSettingsStore.getPlayQuality(context)
+                } else null
+                Log.d("MusicVM", "缓存校验切到后台线程: ${song.name}")
+                viewModelScope.launch(Dispatchers.IO) {
+                    CacheManager.inspectAudioCache(
+                        context = context,
+                        song = song,
+                        requiredQuality = requiredQuality,
+                        forceRecheck = false
+                    )
+                    withContext(Dispatchers.Main) {
+                        if (currentSong.value?.let { isSameSong(it, song) } == true) {
+                            startPlaying(
+                                song = song,
+                                sourceList = sourceList,
+                                allowNetworkReResolve = allowNetworkReResolve,
+                                recordPlayStats = false
+                            )
+                        }
+                    }
+                }
+                return
+            }
             var localSongPath: String? = null
             var localCoverPath: String? = null
+            var cacheCheck: CacheManager.AudioCacheCheck? = null
             
             if (song.isLocal) {
                 // 本地歌曲，直接使用歌曲的url作为路径
                 localSongPath = song.url
                 Log.d("MusicVM", "本地歌曲，使用URL作为路径: $localSongPath")
-            } else {
-                // 网络歌曲，优先检查cache目录
-                val cachedMp3Path = CacheManager.getCachedMp3Path(context, song)
-                val cachedCoverPath = CacheManager.getCachedCoverPath(context, song)
-                
-                if (cachedMp3Path != null) {
-                    // 使用cache目录中的缓存文件
-                    localSongPath = cachedMp3Path
-                    localCoverPath = cachedCoverPath
-                    Log.d("MusicVM", "使用缓存文件播放: $localSongPath")
+            } else if (!song.isBiliVideo) {
+                // 网络歌曲播放前必须校验完整性，损坏或音质不足都改走网络
+                val requiredQuality = if (song.source == SongSource.NETEASE) {
+                    DownloadSettingsStore.getPlayQuality(context)
+                } else null
+                cacheCheck = CacheManager.inspectAudioCacheBlocking(context, song, requiredQuality)
+                localCoverPath = CacheManager.getCachedCoverPath(context, song)
+                if (cacheCheck.usablePath != null) {
+                    localSongPath = cacheCheck.usablePath
+                    Log.d("MusicVM", "使用校验通过的缓存文件播放: $localSongPath, quality=${cacheCheck.quality ?: "unknown"}")
+                } else if (cacheCheck.needsRebuild) {
+                    Log.w("MusicVM", "缓存不可用(${cacheCheck.reason})，改用网络流并重建: ${song.name}")
                 }
             }
             
-            val mediaMetadata = MediaMetadata.Builder()
-                .setTitle(song.name)
-                .setArtist(song.artist)
-                .setArtworkUri(if (localCoverPath != null) {
-                    if (localCoverPath.startsWith("content://") || localCoverPath.startsWith("file://")) {
-                        Uri.parse(localCoverPath)
-                    } else {
-                        Uri.fromFile(File(localCoverPath))
-                    }
-                } else if (song.pic.isNotBlank()) {
-                    if (song.pic.startsWith("content://") || song.pic.startsWith("file://")) {
-                        Uri.parse(song.pic)
-                    } else {
-                        Uri.fromFile(File(song.pic))
-                    }
-                } else Uri.EMPTY)
-                .build()
+            val mediaMetadata = buildMediaMetadata(song, localCoverPath)
             
             // 处理播放音质
             var finalUrl = song.url
@@ -1685,36 +1878,43 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             // 处理B站视频
             if (song.isBiliVideo) {
                 viewModelScope.launch(Dispatchers.IO) {
+                    val biliCacheCheck = CacheManager.inspectAudioCache(
+                        getApplication(),
+                        song,
+                        null,
+                        forceRecheck = true
+                    )
+                    val cachedCoverPath = CacheManager.getCachedCoverPath(getApplication(), song)
+                    val localPath = biliCacheCheck.usablePath
+                    val biliMetadata = buildMediaMetadata(song, cachedCoverPath)
+                    if (biliCacheCheck.needsRebuild) {
+                        Log.w("MusicVM", "B站缓存不可用(${biliCacheCheck.reason})，改用网络流并重建: ${song.name}")
+                    }
                     // 首先检查本地是否有下载的文件
-                    if (localSongPath != null) {
+                    if (localPath != null) {
                         // 使用本地文件播放
                         withContext(Dispatchers.Main) {
-                            val mediaUri = if (localSongPath.startsWith("content://") || localSongPath.startsWith("file://")) {
-                                Uri.parse(localSongPath)
+                            val mediaUri = if (localPath.startsWith("content://") || localPath.startsWith("file://")) {
+                                Uri.parse(localPath)
                             } else {
-                                Uri.fromFile(File(localSongPath))
+                                Uri.fromFile(File(localPath))
                             }
                             val mediaItem = MediaItem.Builder()
                                 .setUri(mediaUri)
-                                .setMediaMetadata(mediaMetadata)
+                                .setMediaMetadata(biliMetadata)
                                 .build()
 
                             player.setMediaItem(mediaItem)
                             player.prepare()
                             player.play()
                             applyFadeIn()
-                        }
-                        
-                        // 更新播放状态
-                        withContext(Dispatchers.Main) {
                             isPlaying.value = true
-                            // 更新媒体会话
                             mediaSessionManager.updateMetadata(
                                 title = song.name,
                                 artist = song.artist,
                                 album = song.album.ifBlank { "专辑" },
                                 duration = 0L, // 初始为0，播放器准备好后自动更新
-                                artworkUrl = localCoverPath ?: song.pic
+                                artworkUrl = cachedCoverPath ?: song.pic
                             )
                             mediaSessionManager.updatePlaybackState(true, 0L)
                         }
@@ -1725,57 +1925,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         try {
                             val streamInfo = biliApi.getBestAudioStream(song.bvid, song.cid)
                             if (streamInfo != null && streamInfo.url.isNotEmpty()) {
-                                finalUrl = streamInfo.url
+                                val streamUrl = streamInfo.url
+                                finalUrl = streamUrl
                                 // 重新创建mediaItem并播放 - 必须在主线程执行
                                 withContext(Dispatchers.Main) {
                                     // Headers已通过BiliPlayerHelper添加
                                     val mediaItem = MediaItem.Builder()
-                                        .setUri(Uri.parse(finalUrl))
-                                        .setMediaMetadata(mediaMetadata)
+                                        .setUri(Uri.parse(streamUrl))
+                                        .setMediaMetadata(biliMetadata)
                                         .build()
 
                                     player.setMediaItem(mediaItem)
                                     player.prepare()
                                     player.play()
                                     applyFadeIn()
-                                }
-                                
-                                // 更新播放状态
-                                withContext(Dispatchers.Main) {
                                     isPlaying.value = true
-                                    // 更新媒体会话
                                     mediaSessionManager.updateMetadata(
                                         title = song.name,
                                         artist = song.artist,
                                         album = song.album.ifBlank { "专辑" },
                                         duration = 0L, // 初始为0，播放器准备好后自动更新
-                                        artworkUrl = localCoverPath ?: song.pic
+                                        artworkUrl = cachedCoverPath ?: song.pic
                                     )
                                     mediaSessionManager.updatePlaybackState(true, 0L)
                                 }
                                 
                                 Log.d("MusicVM", "B站视频音频流获取成功: ${song.name}")
-                                
-                                // 自动缓存：播放超过3次才缓存
-                                val statsManager = MusicStatsManager(getApplication())
-                                val playCount = statsManager.getPlayCountMap()[song.id.ifBlank { song.url }] ?: 0
-                                if (!CacheManager.isCached(getApplication(), song) && playCount > 3) {
-                                    viewModelScope.launch(Dispatchers.IO) {
-                                        try {
-                                            Log.d("MusicVM", "开始自动缓存B站视频: ${song.name}, 播放次数: $playCount")
-                                            CacheManager.cacheSong(
-                                                getApplication(),
-                                                song,
-                                                mp3Url = finalUrl,
-                                                coverUrl = song.pic,
-                                                lrcContent = null
-                                            )
-                                            Log.d("MusicVM", "自动缓存B站视频完成: ${song.name}")
-                                        } catch (e: Exception) {
-                                            Log.e("MusicVM", "自动缓存B站视频失败: ${song.name}", e)
-                                        }
-                                    }
-                                }
+                                scheduleCacheAfterPlayback(
+                                    song = song,
+                                    streamUrl = streamUrl,
+                                    cacheCheck = biliCacheCheck,
+                                    quality = "bili",
+                                    includeLyrics = false,
+                                    tagPrefix = "自动缓存B站"
+                                )
                             } else {
                                 Log.e("MusicVM", "B站视频音频流获取失败")
                             }
@@ -1804,6 +1987,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else {
                     song.url
+                }
+
+                val isKnownFallback = resolvedUrlQualities[finalUrl] == "fallback"
+                val needNetworkResolve = song.source == SongSource.NETEASE &&
+                    localSongPath == null &&
+                    (finalUrl.isBlank() || (finalUrl.startsWith("file://") && !isKnownFallback))
+                if (needNetworkResolve && allowNetworkReResolve) {
+                    Log.w("MusicVM", "播放前缓存不可用，重新解析网易云播放地址: ${song.name}")
+                    viewModelScope.launch {
+                        val resolved = fetchNeteaseSongUrl(song.copy(url = ""))
+                        if (resolved.url.isBlank()) {
+                            toastMessage.value = "无法获取播放链接，请检查网络"
+                            audioManager.abandonAudioFocus(audioFocusChangeListener)
+                            isPlaying.value = false
+                        } else {
+                            val index = playQueue.indexOfFirst { isSameSong(it, song) }
+                            if (index != -1) playQueue[index] = resolved
+                            startPlaying(
+                                resolved,
+                                sourceList,
+                                allowNetworkReResolve = false,
+                                recordPlayStats = false
+                            )
+                        }
+                    }
+                    return
+                }
+                if (needNetworkResolve) {
+                    Log.e("MusicVM", "缓存不可用且无法重新获取网络播放地址: ${song.name}")
+                    audioManager.abandonAudioFocus(audioFocusChangeListener)
+                    isPlaying.value = false
+                    return
                 }
                 
                 Log.d("MusicVM", "最终播放URL: $finalUrl")
@@ -1855,28 +2070,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 
                 Log.d("MusicVM", "播放器已开始准备: ${song.name}")
                 
-                // 自动缓存：播放超过3次才缓存
-                val statsManager = MusicStatsManager(getApplication())
-                val playCount = statsManager.getPlayCountMap()[song.id.ifBlank { song.url }] ?: 0
-                if (!song.isLocal && localSongPath == null && !CacheManager.isCached(getApplication(), song) && playCount > 3) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        try {
-                            Log.d("MusicVM", "开始自动缓存: ${song.name}, 播放次数: $playCount")
-                            // 获取歌词内容（用于缓存）
-                            val lrcContent = fetchLyricsForCache(song)
-                            
-                            CacheManager.cacheSong(
-                                getApplication(),
-                                song,
-                                mp3Url = finalUrl,
-                                coverUrl = song.pic,
-                                lrcContent = lrcContent
-                            )
-                            Log.d("MusicVM", "自动缓存完成: ${song.name}")
-                        } catch (e: Exception) {
-                            Log.e("MusicVM", "自动缓存失败: ${song.name}", e)
-                        }
-                    }
+                if (!song.isLocal && localSongPath == null) {
+                    scheduleCacheAfterPlayback(
+                        song = song,
+                        streamUrl = finalUrl,
+                        cacheCheck = cacheCheck,
+                        includeLyrics = true,
+                        tagPrefix = "自动缓存"
+                    )
                 }
             }
             
@@ -2947,9 +3148,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (song.isLocal) {
                 localSongPath = song.url
                 Log.d("MusicVM", "本地歌曲，使用URL作为路径: $localSongPath")
-            } else {
-                localSongPath = CacheManager.getCachedMp3Path(context, song)
+            } else if (song.isBiliVideo) {
                 localCoverPath = CacheManager.getCachedCoverPath(context, song)
+            } else {
+                val requiredQuality = if (song.source == SongSource.NETEASE) {
+                    DownloadSettingsStore.getPlayQuality(context)
+                } else null
+                val cacheCheck = CacheManager.inspectAudioCacheBlocking(context, song, requiredQuality)
+                localSongPath = cacheCheck.usablePath
+                localCoverPath = CacheManager.getCachedCoverPath(context, song)
+                if (cacheCheck.needsRebuild) {
+                    Log.w("MusicVM", "恢复播放：缓存不可用(${cacheCheck.reason})，改用网络流: ${song.name}")
+                }
                 Log.d("MusicVM", "网络歌曲，本地路径: $localSongPath")
             }
             
@@ -2969,13 +3179,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             
             if (song.isBiliVideo) {
                 viewModelScope.launch(Dispatchers.IO) {
-                    var localPath = localSongPath
+                    val biliCacheCheck = CacheManager.inspectAudioCache(
+                        getApplication(),
+                        song,
+                        null,
+                        forceRecheck = true
+                    )
+                    val localPath = biliCacheCheck.usablePath
+                    if (biliCacheCheck.needsRebuild) {
+                        Log.w("MusicVM", "恢复播放：B站缓存不可用(${biliCacheCheck.reason})，改用网络流并重建: ${song.name}")
+                    }
                     if (localPath == null) {
                         // 从网络获取音频流
                         try {
                             val streamInfo = biliApi.getBestAudioStream(song.bvid, song.cid)
                             if (streamInfo != null && streamInfo.url.isNotEmpty()) {
-                                finalUrl = streamInfo.url
+                                val streamUrl = streamInfo.url
+                                finalUrl = streamUrl
+                                scheduleCacheAfterPlayback(
+                                    song = song,
+                                    streamUrl = streamUrl,
+                                    cacheCheck = biliCacheCheck,
+                                    quality = "bili",
+                                    includeLyrics = false,
+                                    tagPrefix = "恢复时自动缓存B站"
+                                )
                             }
                         } catch (e: Exception) {
                             Log.e("MusicVM", "获取B站音频流失败", e)
@@ -3025,22 +3253,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         Uri.fromFile(File(localSongPath))
                     }
-                } else {
+                } else if (finalUrl.isNotBlank()) {
                     Uri.parse(finalUrl)
+                } else {
+                    null
                 }
                 
-                try {
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(mediaUri)
-                        .setMediaMetadata(mediaMetadata)
-                        .build()
-                    
-                    player.setMediaItem(mediaItem)
-                    player.prepare()
-                    
-                    Log.d("MusicVM", "播放器已准备好（暂停状态）: ${song.name}")
-                } catch (e: Exception) {
-                    Log.e("MusicVM", "播放器准备失败: ${song.name}", e)
+                if (mediaUri != null) {
+                    try {
+                        val mediaItem = MediaItem.Builder()
+                            .setUri(mediaUri)
+                            .setMediaMetadata(mediaMetadata)
+                            .build()
+
+                        player.setMediaItem(mediaItem)
+                        player.prepare()
+
+                        Log.d("MusicVM", "播放器已准备好（暂停状态）: ${song.name}")
+                    } catch (e: Exception) {
+                        Log.e("MusicVM", "播放器准备失败: ${song.name}", e)
+                    }
+                } else {
+                    Log.w("MusicVM", "恢复播放：没有可用的播放地址: ${song.name}")
                 }
                 
                 mediaSessionManager.updateMetadata(
@@ -3365,53 +3599,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * 检查是否需要自动缓存歌曲
-     * 播放次数超过3次且未下载过则自动下载
-     */
-    private fun checkAutoCache(song: Song) {
-        val context = getApplication<Application>()
-        
-        // 检查自动缓存是否启用
-        if (!DownloadSettingsStore.isAutoCacheEnabled(context)) {
-            return
-        }
-        
-        // 本地歌曲不需要缓存
-        if (song.isLocal) {
-            return
-        }
-        
-        // 检查是否已经缓存
-        if (CacheManager.isCached(context, song)) {
-            return
-        }
-        
-        // 检查播放次数（使用MusicStatsManager复用现有逻辑）
-        val statsManager = MusicStatsManager(context)
-        val playCount = statsManager.getPlayCountMap()[song.id.ifBlank { song.url }] ?: 0
-        
-        Log.d("MusicVM", "自动缓存检查 - 歌曲: ${song.name}, 播放次数: $playCount")
-        
-        // 播放次数超过3次则自动缓存
-        if (playCount > 3) {
-            Log.d("MusicVM", "自动缓存触发 - 歌曲: ${song.name}, 开始缓存")
-            
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val result = CacheManager.cacheSong(context, song)
-                    if (result.isSuccess) {
-                        Log.d("MusicVM", "自动缓存成功 - ${song.name}: ${result.getOrThrow()}")
-                    } else {
-                        Log.e("MusicVM", "自动缓存失败 - ${song.name}: ${result.exceptionOrNull()?.message}")
-                    }
-                } catch (e: Exception) {
-                    Log.e("MusicVM", "自动缓存异常 - ${song.name}", e)
-                }
-            }
-        }
-    }
-    
     companion object {
 
         /**

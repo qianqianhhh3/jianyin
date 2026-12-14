@@ -650,7 +650,7 @@ private fun HistoryRail(
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MochiSongCover(song = song, size = 56.dp, corner = 14.dp)
+                MochiSongCover(song = song, size = 56.dp, corner = 14.dp, badgeInsideCover = true)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
