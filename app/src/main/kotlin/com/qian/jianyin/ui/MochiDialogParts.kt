@@ -714,6 +714,7 @@ internal fun MochiBackupDialog(
     val backupManager = remember { BackupManager(context) }
     var backupFiles by remember { mutableStateOf(backupManager.getBackupFiles()) }
     var isBackingUp by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
 
     AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
@@ -721,7 +722,7 @@ internal fun MochiBackupDialog(
             visible = true,
             onDismissRequest = onDismiss,
             title = "备份与恢复",
-            message = "备份歌单、收藏、听歌次数与历史记录",
+            message = "以 ZIP 压缩包备份歌单、听歌记录、app 设置、音源配置与 LX 脚本（凭证和脚本为明文）",
             actions = persistentListOf(
                 MochiDialogAction("关闭", MochiDialogActionRole.Cancel)
             ),
@@ -730,12 +731,14 @@ internal fun MochiBackupDialog(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     MochiButton(
                         onClick = {
-                            if (isBackingUp) return@MochiButton
+                            if (isBackingUp || isRestoring) return@MochiButton
                             scope.launch {
                                 isBackingUp = true
                                 result = try {
-                                    backupManager.backupData()
-                                    backupFiles = backupManager.getBackupFiles()
+                                    backupFiles = withContext(Dispatchers.IO) {
+                                        backupManager.backupData()
+                                        backupManager.getBackupFiles()
+                                    }
                                     "备份成功"
                                 } catch (e: Exception) {
                                     "备份失败：${e.message}"
@@ -744,7 +747,7 @@ internal fun MochiBackupDialog(
                                 }
                             }
                         },
-                        enabled = !isBackingUp,
+                        enabled = !isBackingUp && !isRestoring,
                         style = MochiButtonStyle.Filled,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -764,20 +767,37 @@ internal fun MochiBackupDialog(
                     } else {
                         MochiListSection(header = "恢复备份") {
                             backupFiles.forEach { file ->
+                                val time = java.text.SimpleDateFormat(
+                                    "yyyy-MM-dd HH:mm",
+                                    java.util.Locale.getDefault()
+                                ).format(java.util.Date(file.lastModified()))
+                                val type = if (file.name.endsWith(".zip", ignoreCase = true)) {
+                                    "ZIP"
+                                } else {
+                                    "旧版 JSON"
+                                }
                                 MochiListRow(
                                     title = file.name,
-                                    subtitle = java.text.SimpleDateFormat(
-                                        "yyyy-MM-dd HH:mm",
-                                        java.util.Locale.getDefault()
-                                    ).format(java.util.Date(file.lastModified())),
+                                    subtitle = "$time · $type",
                                     onClick = {
-                                        val ok = backupManager.restoreData(file)
-                                        Toast.makeText(
-                                            context,
-                                            if (ok) "恢复成功，重启应用生效" else "恢复失败",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        if (ok) onDismiss()
+                                        if (!isRestoring) {
+                                            scope.launch {
+                                                isRestoring = true
+                                                val ok = try {
+                                                    withContext(Dispatchers.IO) {
+                                                        backupManager.restoreData(file)
+                                                    }
+                                                } finally {
+                                                    isRestoring = false
+                                                }
+                                                Toast.makeText(
+                                                    context,
+                                                    if (ok) "恢复成功，重启应用生效" else "恢复失败",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                if (ok) onDismiss()
+                                            }
+                                        }
                                     }
                                 )
                             }

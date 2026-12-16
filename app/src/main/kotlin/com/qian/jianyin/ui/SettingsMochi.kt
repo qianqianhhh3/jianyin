@@ -50,7 +50,7 @@ internal data class SettingsState(
     val fadeEnabled: Boolean,
     val fadeSummary: String,
     val autoCacheEnabled: Boolean,
-    val backupAudioStatus: String,
+    val resolverStatus: String,
     val darkMode: String,
     val theme: String,
     val lyricFontSize: String,
@@ -82,7 +82,7 @@ internal class SettingsActions(
     val onStartup: () -> Unit,
     val onDownloadPath: () -> Unit,
     val onAutoCacheToggle: (Boolean) -> Unit,
-    val onBackupAudio: () -> Unit,
+    val onResolverChanged: () -> Unit,
     val onDarkMode: () -> Unit,
     val onTheme: () -> Unit,
 )
@@ -132,6 +132,11 @@ internal fun SettingsRoutes(
 
         AppRoutes.SettingsQuality -> MochiQualityPage(onBack = { nav.pop() })
 
+        AppRoutes.SettingsResolvers -> ResolverSettingsPage(
+            onBack = { nav.pop() },
+            onChanged = actions.onResolverChanged
+        )
+
         AppRoutes.SettingsAbout -> AboutScreen(
             onBack = { nav.pop() },
             appVersion = state.appVersion
@@ -143,6 +148,7 @@ internal fun SettingsRoutes(
             onOpenAccounts = { nav.push(AppRoutes.SettingsAccounts) },
             onOpenPlayer = { nav.push(AppRoutes.SettingsPlayer) },
             onOpenQuality = { nav.push(AppRoutes.SettingsQuality) },
+            onOpenResolvers = { nav.push(AppRoutes.SettingsResolvers) },
             onOpenAbout = { nav.push(AppRoutes.SettingsAbout) }
         )
     }
@@ -156,6 +162,7 @@ private fun SettingsRootPage(
     onOpenAccounts: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenQuality: () -> Unit,
+    onOpenResolvers: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -249,10 +256,11 @@ private fun SettingsRootPage(
                         leading = { MochiIcon("cloud-download", style = MochiIconStyle.Filled) }
                     )
                     MochiListRow(
-                        title = "备用音源",
-                        value = state.backupAudioStatus,
+                        title = "第三方音源",
+                        subtitle = "Meting / CHKSZ / UNM / LX 脚本",
+                        value = state.resolverStatus,
                         chevron = true,
-                        onClick = actions.onBackupAudio,
+                        onClick = onOpenResolvers,
                         leading = { MochiIcon("link", style = MochiIconStyle.Filled) }
                     )
                 }

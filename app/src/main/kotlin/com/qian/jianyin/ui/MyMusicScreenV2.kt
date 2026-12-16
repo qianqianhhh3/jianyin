@@ -70,6 +70,7 @@ import kotlin.math.roundToInt
 import com.qian.jianyin.bili.BiliWebLoginHelper
 import com.qian.jianyin.bili.BiliApi
 import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.resolver.ResolverSettingsStore
 import com.qian.jianyin.sync.PlaylistChangeSync
 import com.qian.jianyin.R
 import com.qian.jianyin.MainActivity
@@ -209,12 +210,10 @@ fun MyMusicScreenV2(
         )
     }
 
-    // 备用音源设置相关状态
-    var showBackupAudioDialog by remember { mutableStateOf(false) }
-    var backupAudioApiUrl by remember {
-        mutableStateOf(
-            DownloadSettingsStore.getBackupAudioApiUrl(context)
-        )
+    // 第三方音源设置状态刷新
+    var resolverRevision by remember { mutableStateOf(0) }
+    val resolverStatus = remember(resolverRevision) {
+        ResolverSettingsStore.summary(context)
     }
 
     // 深色模式设置相关状态
@@ -435,7 +434,7 @@ fun MyMusicScreenV2(
                                 "已关闭 · 点击设置时长"
                             },
                             autoCacheEnabled = autoCacheEnabled,
-                            backupAudioStatus = if (backupAudioApiUrl.isBlank()) "未设置" else "已设置",
+                            resolverStatus = resolverStatus,
                             darkMode = when (selectedDarkMode) {
                                 1 -> "浅色"
                                 2 -> "深色"
@@ -504,10 +503,7 @@ fun MyMusicScreenV2(
                                 autoCacheEnabled = enabled
                                 DownloadSettingsStore.setAutoCacheEnabled(context, enabled)
                             },
-                            onBackupAudio = {
-                                backupAudioApiUrl = DownloadSettingsStore.getBackupAudioApiUrl(context)
-                                showBackupAudioDialog = true
-                            },
+                            onResolverChanged = { resolverRevision++ },
                             onDarkMode = {
                                 selectedDarkMode = DownloadSettingsStore.getDarkMode(context)
                                 showDarkModeDialog = true
@@ -619,33 +615,6 @@ fun MyMusicScreenV2(
                         }
                     )
                 }
-
-        // 备用音源：一个输入框
-        MochiInputDialog(
-            visible = showBackupAudioDialog,
-            title = "备用音源",
-            message = "官方音源放不出声时，用这里的 meting-api 地址兜底。",
-            value = backupAudioApiUrl,
-            placeholder = "输入 API 地址",
-            onValueChange = { backupAudioApiUrl = it },
-            onDismiss = { showBackupAudioDialog = false },
-            onConfirm = {
-                DownloadSettingsStore.setBackupAudioApiUrl(context, backupAudioApiUrl)
-                showBackupAudioDialog = false
-                Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
-            },
-            extraAction = if (backupAudioApiUrl.isNotBlank()) {
-                MochiDialogAction(
-                    label = "清除",
-                    role = MochiDialogActionRole.Destructive,
-                    onClick = {
-                        backupAudioApiUrl = ""
-                        DownloadSettingsStore.setBackupAudioApiUrl(context, "")
-                        showBackupAudioDialog = false
-                    }
-                )
-            } else null
-        )
 
         // 下载位置：默认路径 / 自定义目录，选目录仍走系统选择器
         MochiDownloadPathDialog(

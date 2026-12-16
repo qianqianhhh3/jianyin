@@ -6,7 +6,7 @@
 
 **一个现代化的多平台音乐播放器**
 
-[![Version](https://img.shields.io/badge/版本-6.1.2-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
+[![Version](https://img.shields.io/badge/版本-6.2.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
@@ -23,7 +23,7 @@
 
 简音是一款使用 Kotlin 和 Jetpack Compose 开发的现代化 Android 音乐播放器。采用 MVVM 架构，界面由 [mochi-compose](https://github.com/feice11/mochi-compose) 组件库搭成——iOS 26 式的 G2 连续圆角、可打断弹簧动效与液态玻璃材质，配色仍由 Material You 动态取色驱动，两套语言共用同一套色板。
 
-> **重要声明**：出于项目存活考虑，本项目已不再依赖 Meting API，现已独立实现网易云和 Bilibili 的音乐接口。
+> **重要声明**：出于项目存活考虑，本项目核心播放已不再依赖 Meting API，现已独立实现网易云和 Bilibili 的音乐接口；Meting 仅作为可选的第三方回退音源。
 
 ## 应用截图
 
@@ -68,12 +68,13 @@
 - **歌单变更同步** - 歌单内加歌删歌在进入歌单时批量推送，合并请求后同步到网易云歌单、B 站收藏夹与本地红心
 - **播放列表管理** - 创建、编辑、同步播放列表（支持 Bilibili 收藏夹同步）
 - **音乐下载与导入** - 支持在线下载和本地文件导入
+- **第三方音源回退** - 官方音源不可用时按 Meting → CHKSZ → UNM → LX 脚本依次尝试，支持导入 LX Music 用户脚本
 - **毛玻璃效果 (Haze)** - 精美的模糊视觉效果
 - **动态流光背景** - Android 13+ RuntimeShader (AGSL) 驱动的全屏播放器流光着色器背景，颜色随封面自动取色
 - **动态取色 (Material You)** - 基于 MaterialKolor 生成配色，配色来源可选内置配色 / 壁纸 / 专辑封面
 - **深色模式** - 完整的深色/浅色主题支持，支持跟随系统
 - **桌面歌词** - 悬浮桌面歌词服务
-- **数据备份与恢复** - 支持播放列表和设置的备份还原
+- **数据备份与恢复** - 支持播放列表、设置、第三方音源配置与 LX 脚本的备份还原
 - **八步引导页** - 欢迎 / 登录网易云 / 听感 / 外观 / 使用习惯 / 权限与目录 / 隐私条款 / 完成，全程 mochi 组件，不可跳过、不可手势翻页
 - **引导内登录** - 直接调起网易云官方网页登录，登录后自动补一次歌单同步
 - **隐私政策与用户协议** - 内置全文（10 节 + 9 节），必须显式同意才能继续；条款升版后老用户只补确认这一步
@@ -424,6 +425,13 @@ cd jianyin
 - 支持从本地文件导入音乐
 - 自动读取音频文件元数据（标题、艺术家、专辑封面）
 
+### 第三方音源
+
+- 设置 → 第三方音源，配置 Meting / CHKSZ / UNM 端点与凭证，或导入 LX Music 用户脚本
+- 播放时优先使用官方音源，失败后按 Meting → CHKSZ → UNM → LX 脚本顺序回退
+- 音质按应用设置向音源协商，选择源支持的最高档位
+- 备份与恢复会一并保存音源配置和 LX 脚本
+
 ### 首次启动引导
 
 首次启动会依次走过八步，全部设置都能在之后于设置页修改：
@@ -447,9 +455,25 @@ adb shell am start -n com.qian.jianyin/.MainActivity --es onboarding 3   # 0–7
 
 ### 备份数据
 
-- 在设置中选择备份
-- 选择备份内容（播放列表、设置等）
-- 恢复数据时选择备份文件
+- 设置 → 备份与恢复，点「创建备份」会在 `Download/jianyin/backup` 生成 ZIP 压缩包
+- 压缩包按目录存放配置与数据，LX 脚本保留为独立 `.js` 文件：
+
+```text
+jianyin_backup_YYYYMMDD_HHmmss.zip
+├── manifest.json                # 格式版本、生成时间、应用版本
+├── app/
+│   ├── settings.json            # 应用与播放器设置
+│   ├── resolvers.json           # Meting / CHKSZ / UNM 音源配置
+│   ├── lx_sources.json          # LX 脚本元数据与启用状态
+│   └── lx_scripts/*.js          # LX 用户脚本原文
+└── data/
+    ├── playlists.json           # 自定义歌单（喜欢歌曲 + 自建歌单）
+    ├── play_counts.json         # 播放次数
+    └── history.json             # 播放记录
+```
+
+- 恢复时点选备份即可覆盖对应数据；旧版 JSON 备份仍可恢复，旧备份缺少的音源字段不会被清空
+- 音源凭证和 LX 脚本正文会明文写入备份文件，分享备份前请注意脱敏
 
 ### 播放淡入淡出
 

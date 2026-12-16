@@ -48,6 +48,7 @@ import com.qian.jianyin.playback.AudioPlaybackService
 import com.qian.jianyin.playback.AudioFader
 import com.qian.jianyin.playback.BluetoothDisconnectReceiver
 import com.qian.jianyin.playback.FadeCurve
+import com.qian.jianyin.resolver.ThirdPartyPlaybackResolver
 import com.qian.jianyin.ui.ThemeColorUtil
 import com.qian.jianyin.DownloadSettingsStore
 import com.qian.jianyin.sync.PlaylistChangeSync
@@ -107,6 +108,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // 音频管理器
     private val audioManager: AudioManager by lazy {
         getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    private val thirdPartyPlaybackResolver by lazy {
+        ThirdPartyPlaybackResolver(getApplication())
     }
     
     private val mediaSessionManager = MediaSessionManager.getInstance(application)
@@ -355,22 +360,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("MusicVM", "播放错误: ${error.errorCodeName}")
-                currentSong.value?.let { song ->
-                    if (song.source == SongSource.NETEASE) {
-                        val backupApiUrl = DownloadSettingsStore.getBackupAudioApiUrl(getApplication())
-                        if (backupApiUrl.isNotBlank()) {
-                            Log.d("MusicVM", "播放失败，尝试备用音源: ${song.name}")
-                            viewModelScope.launch {
-                                val backupUrl = fetchBackupAudioUrl(song.id, backupApiUrl)
-                                if (backupUrl.isNotBlank()) {
-                                    Log.d("MusicVM", "备用音源获取成功，重新播放: ${song.name}")
-                                    val updatedSong = song.copy(url = backupUrl, isPreview = false)
-                                    currentSong.value = updatedSong
-                                    playSong(updatedSong)
-                                } else {
-                                    Log.e("MusicVM", "备用音源获取失败: ${song.name}")
-                                }
-                            }
+                val song = currentSong.value
+                if (song != null && song.source == SongSource.NETEASE) {
+                    viewModelScope.launch {
+                        val qualityLevel = DownloadSettingsStore.getPlayQuality(getApplication())
+                        val resolved = thirdPartyPlaybackResolver.resolve(song, qualityLevel)
+                        val current = currentSong.value
+                        if (current == null || !isSameSong(current, song) || current.url != song.url) {
+                            Log.d("MusicVM", "播放失败恢复已过期，当前歌曲已切换: ${song.name}")
+                            return@launch
+                        }
+                        if (resolved != null && resolved.url != song.url) {
+                            Log.d(
+                                "MusicVM",
+                                "播放失败，第三方音源 ${resolved.sourceLabel} 获取成功，重新播放: ${song.name}"
+                            )
+                            if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+                            resolvedUrlQualities[resolved.url] = resolved.sourceQuality.ifBlank { "unknown" }
+                            val updatedSong = song.copy(url = resolved.url, isPreview = false)
+                            playResolvedSong(
+                                updatedSong,
+                                allowNetworkReResolve = false,
+                                recordPlayStats = false
+                            )
+                        } else if (resolved == null) {
+                            Log.e("MusicVM", "播放失败，第三方音源未获取到可用地址: ${song.name}")
+                        } else {
+                            Log.e("MusicVM", "播放失败，第三方音源返回相同地址，停止重试: ${song.name}")
                         }
                     }
                 }
@@ -1486,70 +1502,100 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.w("MusicVM", "fetchNeteaseSongUrl: 缓存不可用(${cacheCheck.reason})，暂用网络流并重建: ${song.name}")
         }
 
-        return try {
+        var officialUrl: String? = null
+        var officialPreview = false
+        var officialQuality: String? = null
+        var officialError: Exception? = null
+
+        try {
             Log.d("MusicVM", "fetchNeteaseSongUrl: 开始获取URL，songId=${song.id}, quality=$qualityLevel")
             val playbackInfo = NeteaseApiService.getSongUrl(song.id, qualityLevel)
-            Log.d("MusicVM", "fetchNeteaseSongUrl: 获取结果，url=${playbackInfo.url ?: "null"}, isPreview=${playbackInfo.isPreview}")
-            var url = playbackInfo.url
-            
-            val backupApiUrl = DownloadSettingsStore.getBackupAudioApiUrl(context)
-            val needBackup = (url == null || playbackInfo.isPreview) && backupApiUrl.isNotBlank()
-            
-            if (needBackup) {
-                Log.d("MusicVM", "fetchNeteaseSongUrl: 需要备用音源，url=${url != null}, isPreview=${playbackInfo.isPreview}: ${song.name}")
-                val backupUrl = fetchBackupAudioUrl(song.id, backupApiUrl)
-                if (backupUrl.isNotBlank()) {
-                    Log.d("MusicVM", "fetchNeteaseSongUrl: 备用音源获取成功: ${song.name}")
-                    if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
-                    resolvedUrlQualities[backupUrl] = "unknown"
-                    scheduleCacheAfterPlayback(
-                        song = song,
-                        streamUrl = backupUrl,
-                        cacheCheck = cacheCheck,
-                        quality = "unknown",
-                        includeLyrics = true,
-                        tagPrefix = "备用音源缓存",
-                        allowAutoCache = false
-                    )
-                    return song.copy(url = backupUrl, isPreview = false)
-                } else {
-                    Log.d("MusicVM", "fetchNeteaseSongUrl: 备用音源获取失败: ${song.name}")
-                }
-            }
-            
-            if (url != null) {
-                val actualQuality = playbackInfo.quality ?: qualityLevel
-                Log.d("MusicVM", "fetchNeteaseSongUrl: 成功获取URL: ${song.name}, isPreview=${playbackInfo.isPreview}")
-                if (!playbackInfo.isPreview) {
-                    if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
-                    resolvedUrlQualities[url] = actualQuality
-                    scheduleCacheAfterPlayback(
-                        song = song,
-                        streamUrl = url,
-                        cacheCheck = cacheCheck,
-                        quality = actualQuality,
-                        includeLyrics = true,
-                        tagPrefix = "自动缓存",
-                        allowAutoCache = false
-                    )
-                }
-                return song.copy(url = url, isPreview = playbackInfo.isPreview)
-            }
-            if (cacheCheck.valid && cacheCheck.fallbackPath != null) {
-                Log.w("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，回退有效旧缓存: ${song.name}")
-                return neteaseFallbackSong(song, cacheCheck)
-            }
-            Log.e("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，返回null: ${song.name}")
-            song.copy(url = "")
+            Log.d(
+                "MusicVM",
+                "fetchNeteaseSongUrl: 获取结果，url=${playbackInfo.url ?: "null"}, isPreview=${playbackInfo.isPreview}"
+            )
+            officialUrl = playbackInfo.url
+            officialPreview = playbackInfo.isPreview
+            officialQuality = playbackInfo.quality
         } catch (e: Exception) {
+            officialError = e
             Log.e("MusicVM", "fetchNeteaseSongUrl: 获取网易云歌曲URL异常: ${song.id}", e)
-            if (cacheCheck.valid && cacheCheck.fallbackPath != null) {
-                Log.w("MusicVM", "fetchNeteaseSongUrl: 网络异常，回退有效旧缓存: ${song.name}")
-                neteaseFallbackSong(song, cacheCheck)
-            } else {
-                song.copy(url = "")
-            }
         }
+
+        if (!officialUrl.isNullOrBlank() && !officialPreview) {
+            val actualQuality = officialQuality ?: qualityLevel
+            Log.d(
+                "MusicVM",
+                "fetchNeteaseSongUrl: 官方音源获取成功: ${song.name}, isPreview=${officialPreview}"
+            )
+            if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+            resolvedUrlQualities[officialUrl] = actualQuality
+            scheduleCacheAfterPlayback(
+                song = song,
+                streamUrl = officialUrl,
+                cacheCheck = cacheCheck,
+                quality = actualQuality,
+                includeLyrics = true,
+                tagPrefix = "自动缓存",
+                allowAutoCache = false,
+            )
+            return song.copy(url = officialUrl, isPreview = false)
+        }
+
+        Log.d("MusicVM", "fetchNeteaseSongUrl: 官方音源不可用或为试听，尝试第三方音源: ${song.name}")
+        val resolved = thirdPartyPlaybackResolver.resolve(song, qualityLevel)
+        if (resolved != null) {
+            Log.d(
+                "MusicVM",
+                "fetchNeteaseSongUrl: 第三方音源 ${resolved.sourceLabel} 获取成功: ${song.name}"
+            )
+            if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+            resolvedUrlQualities[resolved.url] = resolved.sourceQuality.ifBlank { "unknown" }
+            scheduleCacheAfterPlayback(
+                song = song.copy(isPreview = false),
+                streamUrl = resolved.url,
+                cacheCheck = cacheCheck,
+                quality = "unknown",
+                includeLyrics = true,
+                tagPrefix = "第三方音源(${resolved.sourceLabel})缓存",
+                allowAutoCache = false,
+            )
+            return song.copy(url = resolved.url, isPreview = false)
+        }
+
+        if (!officialUrl.isNullOrBlank()) {
+            val actualQuality = officialQuality ?: qualityLevel
+            Log.d(
+                "MusicVM",
+                "fetchNeteaseSongUrl: 第三方音源失败，使用官方地址: ${song.name}, isPreview=$officialPreview"
+            )
+            if (!officialPreview) {
+                if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
+                resolvedUrlQualities[officialUrl] = actualQuality
+                scheduleCacheAfterPlayback(
+                    song = song,
+                    streamUrl = officialUrl,
+                    cacheCheck = cacheCheck,
+                    quality = actualQuality,
+                    includeLyrics = true,
+                    tagPrefix = "自动缓存",
+                    allowAutoCache = false,
+                )
+            }
+            return song.copy(url = officialUrl, isPreview = officialPreview)
+        }
+
+        if (cacheCheck.valid && cacheCheck.fallbackPath != null) {
+            Log.w("MusicVM", "fetchNeteaseSongUrl: 第三方音源失败，回退有效旧缓存: ${song.name}")
+            return neteaseFallbackSong(song, cacheCheck)
+        }
+
+        if (officialError != null) {
+            Log.e("MusicVM", "fetchNeteaseSongUrl: 获取URL失败: ${song.name}")
+        } else {
+            Log.e("MusicVM", "fetchNeteaseSongUrl: 获取URL失败，返回空: ${song.name}")
+        }
+        return song.copy(url = "")
     }
 
 
@@ -1629,81 +1675,126 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playNeteaseSong(song: Song, newQueue: List<Song>? = null) {
         Log.d("MusicVM", "playNeteaseSong 被调用: ${song.name}")
-        viewModelScope.launch {
-            try {
-                val songWithUrl = fetchNeteaseSongUrl(song)
-                if (songWithUrl.url.isBlank()) {
-                    Log.e("MusicVM", "获取网易云歌曲URL失败，歌曲: ${song.name}")
-                    toastMessage.value = "无法获取播放链接，请先登录网易云"
-                    return@launch
-                }
-                // 若未传入新队列，将已获取 URL 的歌曲回写到当前队列
-                if (newQueue == null) {
-                    val idx = playQueue.indexOfFirst { isSameSong(it, songWithUrl) }
-                    if (idx != -1) {
-                        playQueue[idx] = songWithUrl
-                    }
-                }
-                playSong(songWithUrl, newQueue)
-            } catch (e: Exception) {
-                Log.e("MusicVM", "播放网易云歌曲失败", e)
-                toastMessage.value = "播放失败: ${e.message}"
-            }
-        }
+        playRequestedSong(song, newQueue, vibrate = true)
     }
-    
-    
-    
+
     fun playSong(song: Song, newQueue: List<Song>? = null) {
         Log.d("MusicVM", "playSong 被调用: ${song.name}, 来源队列大小=${newQueue?.size ?: "无"}")
-        VibrationManager.mediumTap(getApplication())
-        
-        if (newQueue != null && newQueue.isNotEmpty()) {
-            playQueue.clear()
-            playQueue.addAll(newQueue)
-            
-            val index = newQueue.indexOfFirst { isSameSong(it, song) }
-            currentQueueIndex.intValue = if (index != -1) index else 0
-            
-            if (index != -1) {
-                playQueue[index] = song
+        playRequestedSong(song, newQueue, vibrate = true)
+    }
+
+    private fun playRequestedSong(
+        song: Song,
+        newQueue: List<Song>? = null,
+        vibrate: Boolean = true
+    ) {
+        if (vibrate) {
+            VibrationManager.mediumTap(getApplication())
+        }
+        // 所有入口统一走解析链路：网易云歌曲先查缓存/官方，再按 Meting → CHKSZ → UNM 降级
+        if (song.source == SongSource.NETEASE && !song.isLocal && !song.isBiliVideo) {
+            viewModelScope.launch {
+                try {
+                    val songWithUrl = fetchNeteaseSongUrl(song)
+                    if (songWithUrl.url.isBlank()) {
+                        Log.e("MusicVM", "获取网易云歌曲URL失败，歌曲: ${song.name}")
+                        toastMessage.value = "无法获取播放链接，请先登录网易云"
+                        return@launch
+                    }
+                    playResolvedSong(songWithUrl, newQueue)
+                } catch (e: Exception) {
+                    Log.e("MusicVM", "播放网易云歌曲失败", e)
+                    toastMessage.value = "播放失败: ${e.message}"
+                }
             }
+            return
+        }
+        playResolvedSong(song, newQueue)
+    }
+
+    /**
+     * 播放已解析出可用地址的歌曲。
+     * 与 [playSong] 分开，避免解析结果再次被队列里的旧 URL 覆盖或重复解析。
+     */
+    private fun playResolvedSong(
+        song: Song,
+        newQueue: List<Song>? = null,
+        allowNetworkReResolve: Boolean = false,
+        recordPlayStats: Boolean = true
+    ) {
+        if (newQueue != null && newQueue.isNotEmpty()) {
+            val resolvedQueue = newQueue.map { if (isSameSong(it, song)) song else it }
+            val index = resolvedQueue.indexOfFirst { isSameSong(it, song) }
+            playQueue.clear()
+            if (index != -1) {
+                playQueue.addAll(resolvedQueue)
+            } else {
+                playQueue.add(song)
+                playQueue.addAll(resolvedQueue)
+            }
+            currentQueueIndex.intValue = if (index != -1) index else 0
             val songToPlay = playQueue[currentQueueIndex.intValue]
-            Log.d("MusicVM", "列表播放模式。队列大小=${playQueue.size}, 目标索引=$index, 即将播放: ${songToPlay.name}, url=${songToPlay.url}")
-            
-            startPlaying(songToPlay, newQueue)
+            Log.d("MusicVM", "列表播放模式。队列大小=${playQueue.size}, 目标索引=${currentQueueIndex.intValue}, 即将播放: ${songToPlay.name}, url=${songToPlay.url}")
+
+            startPlaying(
+                songToPlay,
+                playQueue.toList(),
+                allowNetworkReResolve = allowNetworkReResolve,
+                recordPlayStats = recordPlayStats
+            )
         } else {
-            val isSongInQueue = playQueue.any { isSameSong(it, song) }
-            
-            if (playQueue.isEmpty() || !isSongInQueue) {
+            val index = playQueue.indexOfFirst { isSameSong(it, song) }
+
+            if (index == -1) {
                 // 队列为空 或 歌曲不在队列中 -> 创建新队列（单曲播放）
                 playQueue.clear()
                 playQueue.add(song)
                 currentQueueIndex.intValue = 0
                 Log.d("MusicVM", "单曲播放模式。创建新队列，播放: ${song.name}")
-                
-                startPlaying(song, listOf(song))
+
+                startPlaying(
+                    song,
+                    playQueue.toList(),
+                    allowNetworkReResolve = allowNetworkReResolve,
+                    recordPlayStats = recordPlayStats
+                )
             } else {
                 // 歌曲已在队列中 -> 定位并播放
-                val index = playQueue.indexOfFirst { isSameSong(it, song) }
-                if (index != -1) {
-                    currentQueueIndex.intValue = index
-                    val songToPlay = playQueue[currentQueueIndex.intValue]
-                    Log.d("MusicVM", "从现有队列中定位。索引=$index, 播放: ${songToPlay.name}")
-                    
-                    startPlaying(songToPlay, playQueue)
-                } else {
-                    // 安全回退
-                    Log.e("MusicVM", "错误：匹配逻辑不一致。将歌曲添加到队列末尾。")
-                    playQueue.add(song)
-                    currentQueueIndex.intValue = playQueue.size - 1
-                    
-                    startPlaying(song, playQueue)
-                }
+                playQueue[index] = song
+                currentQueueIndex.intValue = index
+                Log.d("MusicVM", "从现有队列中定位。索引=$index, 播放: ${song.name}")
+
+                startPlaying(
+                    song,
+                    playQueue.toList(),
+                    allowNetworkReResolve = allowNetworkReResolve,
+                    recordPlayStats = recordPlayStats
+                )
             }
         }
         // 打印当前队列状态（debug）
         printQueueStatus()
+    }
+
+    private fun updateSongInPlaybackLists(oldSong: Song, updatedSong: Song) {
+        for (index in playQueue.indices) {
+            if (isSameSong(playQueue[index], oldSong)) {
+                playQueue[index] = updatedSong
+            }
+        }
+        for (index in currentPlayingList.indices) {
+            if (isSameSong(currentPlayingList[index], oldSong)) {
+                currentPlayingList[index] = updatedSong
+            }
+        }
+        for (index in historyList.indices) {
+            if (isSameSong(historyList[index], oldSong)) {
+                historyList[index] = updatedSong
+            }
+        }
+        if (currentSong.value?.let { isSameSong(it, oldSong) } == true) {
+            currentSong.value = updatedSong
+        }
     }
 
     fun playExternalAudio(uri: android.net.Uri) {
@@ -1992,21 +2083,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val isKnownFallback = resolvedUrlQualities[finalUrl] == "fallback"
                 val needNetworkResolve = song.source == SongSource.NETEASE &&
                     localSongPath == null &&
-                    (finalUrl.isBlank() || (finalUrl.startsWith("file://") && !isKnownFallback))
+                    (finalUrl.isBlank() || song.isPreview || (finalUrl.startsWith("file://") && !isKnownFallback))
                 if (needNetworkResolve && allowNetworkReResolve) {
                     Log.w("MusicVM", "播放前缓存不可用，重新解析网易云播放地址: ${song.name}")
                     viewModelScope.launch {
-                        val resolved = fetchNeteaseSongUrl(song.copy(url = ""))
+                        val resolved = fetchNeteaseSongUrl(song.copy(url = "", isPreview = false))
+                        val current = currentSong.value
+                        if (current == null || !isSameSong(current, song)) return@launch
                         if (resolved.url.isBlank()) {
                             toastMessage.value = "无法获取播放链接，请检查网络"
                             audioManager.abandonAudioFocus(audioFocusChangeListener)
                             isPlaying.value = false
                         } else {
-                            val index = playQueue.indexOfFirst { isSameSong(it, song) }
-                            if (index != -1) playQueue[index] = resolved
+                            updateSongInPlaybackLists(song, resolved)
+                            val updatedSourceList = sourceList?.map {
+                                if (isSameSong(it, song)) resolved else it
+                            }
                             startPlaying(
                                 resolved,
-                                sourceList,
+                                updatedSourceList,
                                 allowNetworkReResolve = false,
                                 recordPlayStats = false
                             )
@@ -2685,7 +2780,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 currentQueueIndex.intValue = if (index < playQueue.size) index else 0
                 // 播放新的当前索引歌曲
                 if (playQueue.isNotEmpty()) {
-                    startPlaying(playQueue[currentQueueIndex.intValue], playQueue)
+                    playRequestedSong(playQueue[currentQueueIndex.intValue], playQueue.toList(), vibrate = false)
                 }
                 Log.d("MusicVM", "移除当前播放歌曲，自动播放下一首: ${song.name}")
             }
@@ -2872,7 +2967,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         PlaylistDataStore.incrementPlayCount(getApplication(), playlist.id)
 
         if (playlist.songs.isNotEmpty()) {
-            startPlaying(playlist.songs[0], playlist.songs)
+            playRequestedSong(playlist.songs[0], playlist.songs.toList(), vibrate = false)
         }
         
         Log.d("MusicVM", "播放歌单: ${playlist.name}, 歌曲数: ${playlist.songs.size}")

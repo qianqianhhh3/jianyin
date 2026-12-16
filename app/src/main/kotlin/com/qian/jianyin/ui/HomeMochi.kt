@@ -230,7 +230,11 @@ internal fun HomeBaseMochi(
                     item(key = "history_rail") {
                         HistoryRail(
                             songs = history.takeLast(10).reversed(),
-                            onPlay = { song -> vm.playSong(song, history.toList()) }
+                            onPlay = { song ->
+                                val queue = history.toList()
+                                if (song.source == SongSource.NETEASE) vm.playNeteaseSong(song, queue)
+                                else vm.playSong(song, queue)
+                            }
                         )
                     }
                 }

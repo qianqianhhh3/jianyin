@@ -323,7 +323,7 @@ object NeteaseApiService {
 
     // 音质降级链：从高到低
     private val QUALITY_FALLBACK_ORDER = listOf(
-        "jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "standard"
+        "jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "higher", "standard"
     )
 
     /**
@@ -341,7 +341,7 @@ object NeteaseApiService {
                     if (index > 0) {
                         android.util.Log.w("NeteaseApi", "getSongUrl: 音质降级 $qualityLevel -> $quality")
                     }
-                    return@withContext playbackInfo.copy(quality = quality)
+                    return@withContext playbackInfo.copy(quality = playbackInfo.quality ?: quality)
                 }
                 // 需要登录，不重试
                 if (isRequiresLogin(response)) break
@@ -401,8 +401,11 @@ object NeteaseApiService {
                     val data = extractDataObject(root) ?: return PlaybackUrlInfo(null)
                     val url = optCleanString(data, "url") ?: return PlaybackUrlInfo(null)
                     val isPreview = isPreviewClip(data)
-                    android.util.Log.d("NeteaseApi", "parsePlaybackUrlInfo: url=$url, isPreview=$isPreview")
-                    PlaybackUrlInfo(url, isPreview)
+                    val level = optCleanString(data, "level")?.lowercase()?.takeIf {
+                        it in QUALITY_FALLBACK_ORDER
+                    }
+                    android.util.Log.d("NeteaseApi", "parsePlaybackUrlInfo: url=$url, isPreview=$isPreview, level=$level")
+                    PlaybackUrlInfo(url, isPreview, level)
                 }
                 else -> PlaybackUrlInfo(null)
             }
@@ -415,7 +418,17 @@ object NeteaseApiService {
     /** 判断是否为试听片段 */
     private fun isPreviewClip(data: JSONObject): Boolean {
         val freeTrialInfo = data.opt("freeTrialInfo")
-        return freeTrialInfo != null && freeTrialInfo != JSONObject.NULL
+        if (freeTrialInfo != null && freeTrialInfo != JSONObject.NULL) {
+            when (freeTrialInfo) {
+                is JSONObject -> if (freeTrialInfo.length() > 0) return true
+                is JSONArray -> if (freeTrialInfo.length() > 0) return true
+                is String -> if (freeTrialInfo.isNotBlank() && !freeTrialInfo.equals("null", ignoreCase = true)) return true
+            }
+        }
+        val privilege = data.optJSONObject("freeTrialPrivilege") ?: return false
+        return privilege.optBoolean("resConsumable", false) ||
+            privilege.optBoolean("userConsumable", false) ||
+            privilege.optInt("listenType", 0) > 0
     }
 
     private fun isRequiresLogin(rawResponse: String): Boolean {

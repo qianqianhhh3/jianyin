@@ -30,6 +30,7 @@ internal object AppRoutes {
     const val SettingsAccounts = "settings/accounts"
     const val SettingsPlayer = "settings/player"
     const val SettingsQuality = "settings/quality"
+    const val SettingsResolvers = "settings/resolvers"
     const val SettingsAbout = "settings/about"
     fun isSettings(route: String): Boolean = route == Settings || route.startsWith("$Settings/")
 
