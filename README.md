@@ -21,7 +21,7 @@
 
 ## 项目简介
 
-简音是一款使用 Kotlin 和 Jetpack Compose 开发的现代化 Android 音乐播放器。采用 MVVM 架构，界面由 [mochi-compose](https://github.com/feice11/mochi-compose) 组件库搭成——iOS 26 式的 G2 连续圆角、可打断弹簧动效与液态玻璃材质，配色仍由 Material You 动态取色驱动，两套语言共用同一套色板。
+简音是一款使用 Kotlin 和 Jetpack Compose 开发的现代化 Android 音乐播放器。采用 MVVM 架构，界面由 [mochi-compose](https://github.com/feice11/mochi-compose) 组件库搭成——iOS 26 式的 G2 连续圆角、可打断弹簧动效，配色仍由 Material You 动态取色驱动，两套语言共用同一套色板。
 
 > **重要声明**：出于项目存活考虑，本项目核心播放已不再依赖 Meting API，现已独立实现网易云和 Bilibili 的音乐接口；Meting 仅作为可选的第三方回退音源。
 
