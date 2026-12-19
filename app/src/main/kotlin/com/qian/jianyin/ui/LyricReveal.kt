@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -319,9 +318,11 @@ fun AppleMusicActiveLine(
     inactiveColor: Color,
     fontSize: TextUnit,
     fadeWidth: Dp = 12.dp,
+    playbackSpeed: Float,
     spec: LyricVisualSpec = LyricVisualSpec()
 ) {
-    val textStyleNoWord = TextStyle(
+    val textStyle = TextStyle(
+        lineHeight = fontSize * 1.32f,
         fontSize = fontSize,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Start,
@@ -331,7 +332,7 @@ fun AppleMusicActiveLine(
     if (line.words.isNullOrEmpty()) {
         Text(
             text = line.text,
-            style = textStyleNoWord.copy(color = activeColor),
+            style = textStyle.copy(color = activeColor),
             maxLines = Int.MAX_VALUE,
             softWrap = true
         )
@@ -344,7 +345,7 @@ fun AppleMusicActiveLine(
     // ── 帧级插值的逐字揭示偏移（mutableFloatStateOf → draw 阶段读取，不触发重组）──
     val interpolatedRevealChars = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(currentTimeMs, isLayoutReady, line) {
+    LaunchedEffect(currentTimeMs, isLayoutReady, line, playbackSpeed) {
         if (!isLayoutReady) return@LaunchedEffect
 
         // VM 更新到达时：重置锚点
@@ -352,15 +353,14 @@ fun AppleMusicActiveLine(
         interpolatedRevealChars.floatValue = line.text.length * progress
 
         // 当前行已结束 → 不必再插值
-        if (currentTimeMs >= line.endTimeMs) return@LaunchedEffect
+        if (playbackSpeed <= 0f || currentTimeMs >= line.endTimeMs) return@LaunchedEffect
 
-        var anchorMs = currentTimeMs
-        var anchorNanos = System.nanoTime()
+        val anchorNanos = System.nanoTime()
 
         while (isActive) {
             val frameNanos = withFrameNanos { it }
             val elapsedMs = (frameNanos - anchorNanos) / 1_000_000.0
-            val predictedMs = (anchorMs + elapsedMs).toLong()
+            val predictedMs = (currentTimeMs + elapsedMs * playbackSpeed).toLong()
             val p = calculateLineProgress(line, predictedMs).coerceIn(0f, 1f)
             interpolatedRevealChars.floatValue = line.text.length * p
 
@@ -377,12 +377,12 @@ fun AppleMusicActiveLine(
     val headGlowRadiusAnim = remember { Animatable(0f) }
     val headGlowAlphaAnim = remember { Animatable(0f) }
 
-    LaunchedEffect(isWordCurrentlyActive) {
-        if (isWordCurrentlyActive) {
+    LaunchedEffect(isWordCurrentlyActive, playbackSpeed) {
+        if (isWordCurrentlyActive && playbackSpeed > 0f) {
             launch {
                 headGlowRadiusAnim.animateTo(
                     spec.glowRadiusExpanded.value,
-                    animationSpec = spring(spec.glowPulseStiffness, spec.glowPulseDamping)
+                    animationSpec = spring(stiffness = spec.glowPulseStiffness, dampingRatio = spec.glowPulseDamping)
                 )
             }
             launch {
@@ -392,22 +392,14 @@ fun AppleMusicActiveLine(
                 )
             }
         } else {
-            launch { headGlowRadiusAnim.animateTo(0f, spring(spec.glowPulseStiffness, spec.glowPulseDamping)) }
+            launch { headGlowRadiusAnim.animateTo(0f, spring(stiffness = spec.glowPulseStiffness, dampingRatio = spec.glowPulseDamping)) }
             launch { headGlowAlphaAnim.animateTo(0f, tween(spec.glowMoveSmoothingMs)) }
         }
     }
 
-    val density = LocalDensity.current
-    val textStyle = TextStyle(
-        fontSize = fontSize,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Start,
-        letterSpacing = 0.sp
-    )
-
     Box(
         modifier = Modifier.drawBehind {
-            val radiusPx = with(density) { headGlowRadiusAnim.value.toDp().toPx() }
+            val radiusPx = headGlowRadiusAnim.value.dp.toPx()
             val alpha = headGlowAlphaAnim.value
             val charset = interpolatedRevealChars.floatValue
             if (layout != null && radiusPx > 0f && alpha > 0.01f) {

@@ -20,11 +20,11 @@ object PlaybackSettingsStore {
     /**
      * 获取歌词字体大小
      * @param context 上下文
-     * @return 字体大小（sp），默认 18sp
+     * @return 字体大小（sp），默认 26sp
      */
     fun getLyricFontSize(context: Context): Float {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_LYRIC_FONT_SIZE, 18f)
+            .getFloat(KEY_LYRIC_FONT_SIZE, 26f)
     }
 
     /**

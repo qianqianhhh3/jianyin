@@ -38,7 +38,7 @@ import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.animateMochiColorScheme
 
 @Composable
-internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int, dismiss: () -> Unit) {
+internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int, singleLine: Boolean = false, dismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val link = remember(song) { song.publicSongLink() }
@@ -48,7 +48,7 @@ internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int,
     fun excerpt(indices: List<Int>) = indices.joinToString("\n") { lyrics[it].text.trim() }
     var selected by remember(lyrics) {
         val start = choices.indexOfFirst { it >= current }.takeIf { it >= 0 } ?: choices.lastIndex.coerceAtLeast(0)
-        val pair = choices.drop(start).take(2)
+        val pair = choices.drop(start).take(if (singleLine) 1 else 2)
         mutableStateOf(if (excerpt(pair).length <= 240) pair else pair.take(1).filter { lyrics[it].text.length <= 240 })
     }
     var editing by remember(lyrics) { mutableStateOf(false) }
