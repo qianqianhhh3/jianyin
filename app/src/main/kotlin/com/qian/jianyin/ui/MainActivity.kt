@@ -1904,7 +1904,6 @@ fun FullPlayerScreen(
 ) {
     val song = vm.currentSong.value ?: return
     var showLrc by remember { mutableStateOf(false) }
-    var lyricControls by remember(showLrc) { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var sharing by remember(song.source, song.id, song.cid, isVisible) { mutableStateOf(false) }
     if (sharing) {
@@ -2172,15 +2171,6 @@ fun FullPlayerScreen(
                                             }
                                         )
                                     }
-                                    CompactIconButton(size = 44.dp, onClick = { lyricControls = !lyricControls }) {
-                                        MochiIcon(
-                                            name = "options",
-                                            contentDescription = if (lyricControls) "收起播放选项" else "展开播放选项",
-                                            tint = if (lyricControls) MaterialTheme.colorScheme.primary
-                                                   else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            size = 23.dp
-                                        )
-                                    }
                                     CompactIconButton(size = 44.dp, onClick = { showMoreMenu = true }) {
                                         MochiIcon(
                                             name = "ellipsis-vertical",
@@ -2423,103 +2413,97 @@ fun FullPlayerScreen(
                         )
                     }
                 }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !lyricMode || lyricControls,
-                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(280)) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(240)) + fadeOut()
+                // 底部辅助按钮行：整排是一条被切开的条带——两端半圆、相邻切口 10dp 圆角收口
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 底部辅助按钮行：整排是一条被切开的条带——两端半圆、相邻切口 10dp 圆角收口
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    val tileColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                    // 条带图标跟着主题色走：主题源选「专辑封面」时，这个色就是当前封面的取色
+                    val pillTint = MaterialTheme.colorScheme.primary
+                    val bandHeight = 48.dp
+                    val outerCorner = 24.dp
+                    val innerCorner = 10.dp
+
+                    // 播放模式聚合按钮（顺序/随机/单曲循环/心动模式）—— 条带最左段
+                    PillActionButton(
+                        height = bandHeight,
+                        onClick = { showPlayModeDialog = true },
+                        modifier = Modifier.weight(1f),
+                        containerColor = tileColor,
+                        shape = RoundedCornerShape(
+                            topStart = outerCorner,
+                            topEnd = innerCorner,
+                            bottomEnd = innerCorner,
+                            bottomStart = outerCorner
+                        )
                     ) {
-                        val tileColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                        // 条带图标跟着主题色走：主题源选「专辑封面」时，这个色就是当前封面的取色
-                        val pillTint = MaterialTheme.colorScheme.primary
-                        val bandHeight = 48.dp
-                        val outerCorner = 24.dp
-                        val innerCorner = 10.dp
+                        val mode = vm.playMode.value
+                        MochiIcon(
+                            name = mode.iconName(),
+                            contentDescription = mode.label,
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
+                        )
+                    }
 
-                        // 播放模式聚合按钮（顺序/随机/单曲循环/心动模式）—— 条带最左段
-                        PillActionButton(
-                            height = bandHeight,
-                            onClick = { showPlayModeDialog = true },
-                            modifier = Modifier.weight(1f),
-                            containerColor = tileColor,
-                            shape = RoundedCornerShape(
-                                topStart = outerCorner,
-                                topEnd = innerCorner,
-                                bottomEnd = innerCorner,
-                                bottomStart = outerCorner
-                            )
-                        ) {
-                            val mode = vm.playMode.value
-                            MochiIcon(
-                                name = mode.iconName(),
-                                contentDescription = mode.label,
-                                tint = pillTint,
-                                size = 22.dp,
-                                style = MochiIconStyle.Filled
-                            )
-                        }
+                    // 倍速按钮 —— 中间段
+                    PillActionButton(
+                        height = bandHeight,
+                        onClick = { showPlaybackSpeedDialog = true },
+                        modifier = Modifier.weight(1f),
+                        containerColor = tileColor,
+                        shape = RoundedCornerShape(innerCorner)
+                    ) {
+                        MochiIcon(
+                            name = "speedometer",
+                            contentDescription = "播放速度",
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
+                        )
+                    }
 
-                        // 倍速按钮 —— 中间段
-                        PillActionButton(
-                            height = bandHeight,
-                            onClick = { showPlaybackSpeedDialog = true },
-                            modifier = Modifier.weight(1f),
-                            containerColor = tileColor,
-                            shape = RoundedCornerShape(innerCorner)
-                        ) {
-                            MochiIcon(
-                                name = "speedometer",
-                                contentDescription = "播放速度",
-                                tint = pillTint,
-                                size = 22.dp,
-                                style = MochiIconStyle.Filled
-                            )
-                        }
+                    // 桌面歌词按钮 —— 中间段
+                    val isLyricEnabled = remember { mutableStateOf(false) }
+                    PillActionButton(
+                        height = bandHeight,
+                        onClick = { toggleDesktopLyric(context, vm, isLyricEnabled) },
+                        modifier = Modifier.weight(1f),
+                        containerColor = tileColor,
+                        shape = RoundedCornerShape(innerCorner)
+                    ) {
+                        MochiIcon(
+                            name = "chatbox-ellipses",
+                            contentDescription = if (isLyricEnabled.value) "关闭桌面歌词" else "开启桌面歌词",
+                            tint = if (isLyricEnabled.value) MaterialTheme.colorScheme.primary else pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
+                        )
+                    }
 
-                        // 桌面歌词按钮 —— 中间段
-                        val isLyricEnabled = remember { mutableStateOf(false) }
-                        PillActionButton(
-                            height = bandHeight,
-                            onClick = { toggleDesktopLyric(context, vm, isLyricEnabled) },
-                            modifier = Modifier.weight(1f),
-                            containerColor = tileColor,
-                            shape = RoundedCornerShape(innerCorner)
-                        ) {
-                            MochiIcon(
-                                name = "chatbox-ellipses",
-                                contentDescription = if (isLyricEnabled.value) "关闭桌面歌词" else "开启桌面歌词",
-                                tint = if (isLyricEnabled.value) MaterialTheme.colorScheme.primary else pillTint,
-                                size = 22.dp,
-                                style = MochiIconStyle.Filled
-                            )
-                        }
-
-                        // 播放列表按钮 —— 条带最右段，已展开时再点一次收回
-                        PillActionButton(
-                            height = bandHeight,
-                            onClick = { showQueue = !showQueue },
-                            modifier = Modifier.weight(1f),
-                            containerColor = tileColor,
-                            shape = RoundedCornerShape(
-                                topStart = innerCorner,
-                                topEnd = outerCorner,
-                                bottomEnd = outerCorner,
-                                bottomStart = innerCorner
-                            )
-                        ) {
-                            MochiIcon(
-                                name = "list-circle",
-                                contentDescription = "播放列表",
-                                tint = pillTint,
-                                size = 22.dp,
-                                style = MochiIconStyle.Filled
-                            )
-                        }
+                    // 播放列表按钮 —— 条带最右段，已展开时再点一次收回
+                    PillActionButton(
+                        height = bandHeight,
+                        onClick = { showQueue = !showQueue },
+                        modifier = Modifier.weight(1f),
+                        containerColor = tileColor,
+                        shape = RoundedCornerShape(
+                            topStart = innerCorner,
+                            topEnd = outerCorner,
+                            bottomEnd = outerCorner,
+                            bottomStart = innerCorner
+                        )
+                    ) {
+                        MochiIcon(
+                            name = "list-circle",
+                            contentDescription = "播放列表",
+                            tint = pillTint,
+                            size = 22.dp,
+                            style = MochiIconStyle.Filled
+                        )
                     }
                 }
             }

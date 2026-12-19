@@ -5,9 +5,6 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.tween
@@ -29,7 +26,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +79,11 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
     val target = interlude ?: current
     val list = rememberLazyListState(initialFirstVisibleItemIndex = target)
     val motion = remember { LyricFollowMotion() }
+    // 只移动合成层。间奏进出时不改变列表项的高度，避免和自动滚动同时重排。
+    val gapSpace by animateFloatAsState(
+        if (interlude != null) 1f else 0f,
+        tween(if (seeking) 0 else 260), label = "gapSpace"
+    )
     val density = LocalDensity.current
     val blurEffects = remember(density) {
         if (Build.VERSION.SDK_INT < 31) emptyList() else List(9) { step ->
@@ -127,9 +128,10 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
         ) {
             itemsIndexed(lines, key = { i, line -> "$i:${line.startTimeMs}" }) { index, line ->
                 val distance = abs(index - target)
+                val vocalEnd = remember(line) { line.lastVocalEnd() }
                 val singing by remember(line, clock) {
                     derivedStateOf {
-                        !line.words.isNullOrEmpty() && clock.value in line.startTimeMs until line.endTimeMs
+                        vocalEnd != null && clock.value in line.startTimeMs until vocalEnd
                     }
                 }
                 val active = singing || (index == current && interlude == null)
@@ -157,15 +159,12 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                     if (active || manual || seeking || touching) 0f else (distance * 3f).coerceAtMost(8f),
                     tween(if (seeking) 0 else if (manual) 100 else 300), label = "lyricDepth"
                 )
-                Column(Modifier.graphicsLayer { translationY = motion.offset(index - target) }) {
-                    gaps[index]?.let { start ->
-                        AnimatedVisibility(
-                            visible = interlude == index,
-                            enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(200)),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(260))
-                        ) {
-                            InterludeDots(clock, start, line.startTimeMs)
-                        }
+                Box(Modifier.graphicsLayer {
+                    val space = if (index >= target) gapSpace * InterludeHeight.toPx() else 0f
+                    translationY = motion.offset(index - target) + space
+                }) {
+                    if (interlude == index) {
+                        InterludeDots(clock, gaps.getValue(index), line.startTimeMs)
                     }
                     Column(
                         Modifier.fillMaxWidth()
@@ -260,7 +259,7 @@ private fun LyricText(
     secondary: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
-    val ink = if (active) lerp(colors.onSurface, colors.primary, 0.18f) else colors.onSurface
+    val ink = if (active) colors.primary else colors.onSurface
     val color = if (secondary) ink.copy(alpha = 0.78f) else ink
     if (active && !line.words.isNullOrEmpty()) {
         AppleMusicActiveLine(
