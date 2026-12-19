@@ -35,6 +35,19 @@ import ui.feice.mochi.shape.MochiRoundedRectangle
 // 标题略晚于封面起步。用同一条轨迹限定歌词可见区域，切换中途反向也不会穿过文字。
 internal fun titleTravel(t: Float): Float = t * (0.6f + 0.4f * t)
 
+// 封面先缩小让出标题的位置。缩放限制在布局范围内，纵向移动保留弹簧的回弹。
+internal fun coverTransform(t: Float): Float {
+    val remaining = 1f - t.coerceIn(0f, 1f)
+    return 1f - remaining * remaining * remaining
+}
+
+// 封面中心和标题中心到顶栏的剩余距离。接近顶栏时共用相同的位移和速度。
+internal fun coverCenterOffset(t: Float, initial: Float, travel: Float): Float {
+    val u = t.coerceIn(0f, 1f)
+    val blend = u * u * u * u * u
+    return (1f - titleTravel(t)) * (initial + (travel - initial) * blend)
+}
+
 /** 封面和标题始终各一份。所有端点按同一块可用区域计算，动画期间只改变图层。 */
 @Composable
 internal fun PlayerStage(
@@ -70,7 +83,8 @@ internal fun PlayerStage(
         val small = minOf(40.dp, side)
         val coverLeft = (maxWidth - side) / 2f
         val coverTop = bottom - gap - side
-        val thumbTop = top + (titleHeight - small) / 2f
+        val thumbCenter = top + titleHeight / 2f
+        val centerDistance = coverTop + side / 2f - thumbCenter
 
         AnimatedVisibility(
             visible = queue,
@@ -103,15 +117,15 @@ internal fun PlayerStage(
             visible = !queue,
             enter = fadeIn(tween(210)), exit = fadeOut(tween(150)),
             modifier = Modifier.size(side).graphicsLayer {
-                // 封面先让出标题的轨迹，回程时标题先下移，避免两者交叠。
-                val remaining = 1f - collapse.value.coerceIn(0f, 1f)
-                val t = 1f - remaining * remaining
+                val progress = collapse.value
+                val t = coverTransform(progress)
                 // 左上角作为封面的运动原点，缩小时同步减小阴影。
                 transformOrigin = TransformOrigin(0f, 0f)
                 scaleX = 1f + (small / side - 1f) * t
                 scaleY = scaleX
                 translationX = coverLeft.toPx() * (1f - t)
-                translationY = coverTop.toPx() + (thumbTop - coverTop).toPx() * t
+                val offset = coverCenterOffset(progress, centerDistance.toPx(), travel.toPx())
+                translationY = thumbCenter.toPx() + offset - side.toPx() * scaleY / 2f
                 shape = MochiRoundedRectangle((24f * (1f - t) + 8f * t).dp / scaleX)
                 clip = true
                 shadowElevation = 8.dp.toPx() * (1f - t)
@@ -141,12 +155,12 @@ internal fun PlayerStage(
         ) {
             Column(
                 Modifier.weight(1f).graphicsLayer {
-                    val t = collapse.value.coerceIn(0f, 1f)
+                    val t = coverTransform(collapse.value)
                     val inset = (small + 10.dp).toPx()
                     val compact = (1f - inset / size.width.coerceAtLeast(1f)).coerceIn(0.4f, 0.73f)
                     transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationX = inset * (t * (2f - t))
-                    scaleX = 1f - (1f - compact) * (t * (2f - t))
+                    translationX = inset * t
+                    scaleX = 1f - (1f - compact) * t
                     scaleY = scaleX
                 }
             ) {
