@@ -6,7 +6,7 @@
 
 **一个现代化的多平台音乐播放器**
 
-[![Version](https://img.shields.io/badge/版本-6.2.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
+[![Version](https://img.shields.io/badge/版本-6.3.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
@@ -73,6 +73,8 @@
 - **动态流光背景** - Android 13+ RuntimeShader (AGSL) 驱动的全屏播放器流光着色器背景，颜色随封面自动取色
 - **动态取色 (Material You)** - 基于 MaterialKolor 生成配色，配色来源可选内置配色 / 壁纸 / 专辑封面
 - **深色模式** - 完整的深色/浅色主题支持，支持跟随系统
+- **歌曲分享** - 支持歌曲链接、歌词文本和六种配色的图片卡片，可保存到相册
+- **全屏歌词** - 支持主题色逐字高亮、间奏提示、拖动预览和长按分享单句
 - **桌面歌词** - 悬浮桌面歌词服务
 - **数据备份与恢复** - 支持播放列表、设置、第三方音源配置与 LX 脚本的备份还原
 - **八步引导页** - 欢迎 / 登录网易云 / 听感 / 外观 / 使用习惯 / 权限与目录 / 隐私条款 / 完成，全程 mochi 组件，不可跳过、不可手势翻页
