@@ -2363,15 +2363,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.d("MusicVM", "nextSong: 网易云歌曲需要获取URL，歌曲: ${nextSong.name}")
             viewModelScope.launch {
                 val songWithUrl = fetchNeteaseSongUrl(nextSong)
+                // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
+                val target = currentQueueIndex.intValue
+                if (playQueue.getOrNull(target) != nextSong) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "nextSong: 获取网易云歌曲URL失败，歌曲: ${nextSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
                     return@launch
                 }
                 // 更新队列中的歌曲URL
-                playQueue[currentQueueIndex.intValue] = songWithUrl
+                playQueue[target] = songWithUrl
                 applyFadeOut {
-                    startPlaying(songWithUrl, playQueue)
+                    if (playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                        startPlaying(songWithUrl, playQueue)
+                    }
                 }
                 Log.d("MusicVM", "下一首: ${songWithUrl.name}, 索引: $currentQueueIndex")
             }
@@ -2528,15 +2533,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.d("MusicVM", "previousSong: 网易云歌曲需要获取URL，歌曲: ${prevSong.name}")
             viewModelScope.launch {
                 val songWithUrl = fetchNeteaseSongUrl(prevSong)
+                // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
+                val target = currentQueueIndex.intValue
+                if (playQueue.getOrNull(target) != prevSong) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "previousSong: 获取网易云歌曲URL失败，歌曲: ${prevSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
                     return@launch
                 }
                 // 更新队列中的歌曲URL
-                playQueue[currentQueueIndex.intValue] = songWithUrl
+                playQueue[target] = songWithUrl
                 applyFadeOut {
-                    startPlaying(songWithUrl, playQueue)
+                    if (playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                        startPlaying(songWithUrl, playQueue)
+                    }
                 }
                 Log.d("MusicVM", "上一首: ${songWithUrl.name}, 索引: $currentQueueIndex")
             }

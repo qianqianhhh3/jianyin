@@ -1035,10 +1035,11 @@ private fun ProgressStyleOption(
  */
 @Composable
 internal fun QueuePage(vm: MusicViewModel) {
-    // 队列是 SnapshotStateList，这里直接读它：删一项、拖一下都立刻重组，不能再 remember 缓存成快照
-    val queue = vm.playQueue
+    // 每次重组读取同一份快照，确保分段、行键和歌曲内容一致。
+    val queue = vm.playQueue.toList()
     val current = vm.currentSong.value
-    val currentIndex = if (current == null) -1 else queue.indexOfFirst { it == current }
+    val selected = vm.currentQueueIndex.intValue
+    val currentIndex = queuePlayingIndex(queue, current, selected)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -1112,11 +1113,11 @@ internal fun QueuePage(vm: MusicViewModel) {
     }
 
     // 切歌时把当前曲带回视野；拖动排序过程中不跟着跳
-    LaunchedEffect(current?.id ?: current?.url) {
+    LaunchedEffect(keys.getOrNull(currentIndex)) {
         if (draggingKey == null && currentIndex >= 0 && queue.isNotEmpty()) {
             // 当前曲在列表里的位置要算上「播放历史」「继续播放」两个分段标题；
             // 再往下压一点，让上面还能露出上一首，不至于顶到状态栏
-            val headers = if (historyCount > 0) 2 else 0
+            val headers = if (historyCount > 0) 2 else 1
             val target = (currentIndex + headers).coerceAtLeast(0)
             val pushDown = -with(density) { 56.dp.toPx() }.toInt()
             runCatching { listState.scrollToItem(target, scrollOffset = pushDown) }
@@ -1142,14 +1143,14 @@ internal fun QueuePage(vm: MusicViewModel) {
                 item(key = "header_history") {
                     QueueSectionHeader("播放历史", "$historyCount 首")
                 }
-                items(count = historyCount, key = { "history_" + keys[it] }) { index ->
+                // 跨分段切歌仍是同一行，避免旧行与新行同时绘制。
+                items(count = historyCount, key = { rowKey(keys[it]) }) { index ->
                     val song = queue[index]
                     QueuePageRow(
                         song = song,
                         isCurrent = false,
                         onClick = { playQueueSong(vm, song) },
-                        onRemove = { vm.removeFromQueue(song) },
-                        modifier = Modifier.animateItem()
+                        onRemove = { vm.removeFromQueue(song) }
                     )
                 }
             }
@@ -1166,9 +1167,10 @@ internal fun QueuePage(vm: MusicViewModel) {
                     isCurrent = index == currentIndex,
                     onClick = { playQueueSong(vm, song) },
                     onRemove = { vm.removeFromQueue(song) },
-                    modifier = Modifier
-                        .animateItem()
-                        .zIndex(if (isDragging) 1f else 0f),
+                    // 只给手动排序添加位移动画，切歌时和分段标题同步更新。
+                    modifier = (if (draggingKey != null) Modifier.animateItem(
+                        fadeInSpec = null, fadeOutSpec = null
+                    ) else Modifier).zIndex(if (isDragging) 1f else 0f),
                     isDragging = isDragging,
                     dragOffsetY = if (isDragging) dragOffset else 0f,
                     dragModifier = Modifier.pointerInput(songKey) {
@@ -1188,14 +1190,22 @@ internal fun QueuePage(vm: MusicViewModel) {
     }
 }
 
+// 播放链接会刷新，队列索引也可能在下一首加载完成前先变更。高亮以实际播放歌曲为准。
+internal fun queuePlayingIndex(queue: List<Song>, current: Song?, selected: Int): Int {
+    if (current == null) return -1
+    fun matches(song: Song) = song == current ||
+        (song.source == current.source && song.cid == current.cid && isSameSong(song, current))
+    return if (queue.getOrNull(selected)?.let(::matches) == true) selected else queue.indexOfFirst(::matches)
+}
+
 /**
  * 队列每首歌的稳定 key：同一首歌在队列里出现多次也能区分（按出现次序编号）。
  * 用绝对索引当 key 的话，删一项后面所有行都会重建，滑出动画和滚动位置全乱。
  */
-private fun queueKeys(queue: List<Song>): List<String> {
+internal fun queueKeys(queue: List<Song>): List<String> {
     val seen = HashMap<String, Int>()
     return queue.map { song ->
-        val base = song.id.ifBlank { song.url }
+        val base = "${song.source}:${song.id.ifBlank { song.url }}:${song.cid}"
         val n = (seen[base] ?: 0) + 1
         seen[base] = n
         "$base#$n"
@@ -2551,8 +2561,6 @@ fun FullPlayerScreen(
         }
     }
 
-    val queueState = rememberLazyListState()
-    val currentSong = vm.currentSong.value
     var isPlaylistReorderMode by remember { mutableStateOf(false) }
     var isSongReorderMode by remember { mutableStateOf(false) }
     var draggedSongIndex by remember { mutableIntStateOf(-1) }
@@ -2566,15 +2574,6 @@ fun FullPlayerScreen(
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var createPlaylistName by remember { mutableStateOf("") }
-    
-    LaunchedEffect(currentSong, showQueue) {
-        if (showQueue && currentSong != null) {
-            val index = vm.playQueue.indexOfFirst { it == currentSong }
-            if (index != -1) {
-                queueState.animateScrollToItem(index, scrollOffset = 30)
-            }
-        }
-    }
     
     if (showAddPlaylistDialog) {
         AddPlaylistToQueueDialog(

@@ -113,10 +113,14 @@ internal fun PlayerStage(
             key(song.source, song.id, song.cid) { MochiLyrics(vm, song, preview) }
         }
 
-        AnimatedVisibility(
-            visible = !queue,
-            enter = fadeIn(tween(210)), exit = fadeOut(tween(150)),
-            modifier = Modifier.size(side).graphicsLayer {
+        // 封面和投影在同一层淡出，避免内容消失后外层仍投下完整阴影。
+        val coverAlpha = animateFloatAsState(
+            if (queue) 0f else 1f, tween(if (queue) 150 else 210), label = "queueCover"
+        )
+        val coverVisible by remember(coverAlpha) { derivedStateOf { coverAlpha.value > 0f } }
+        if (coverVisible) {
+            Box(Modifier.size(side).graphicsLayer {
+                alpha = coverAlpha.value
                 val progress = collapse.value
                 val t = coverTransform(progress)
                 // 左上角作为封面的运动原点，缩小时同步减小阴影。
@@ -128,10 +132,8 @@ internal fun PlayerStage(
                 translationY = thumbCenter.toPx() + offset - side.toPx() * scaleY / 2f
                 shape = MochiRoundedRectangle((24f * (1f - t) + 8f * t).dp / scaleX)
                 clip = true
-                shadowElevation = 8.dp.toPx() * (1f - t)
-            }
-        ) {
-            Box(Modifier.fillMaxSize()) {
+                shadowElevation = 8.dp.toPx() * (1f - t) * coverAlpha.value
+            }) {
                 CrossfadeCover(song.pic, placeholder, cache, modifier = Modifier.fillMaxSize())
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)
                     .graphicsLayer { alpha = (1f - 2f * collapse.value).coerceIn(0f, 1f) }) {
