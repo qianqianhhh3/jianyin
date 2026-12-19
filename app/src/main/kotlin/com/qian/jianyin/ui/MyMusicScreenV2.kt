@@ -445,7 +445,7 @@ fun MyMusicScreenV2(
                                 2 -> "专辑封面"
                                 else -> "内置配色"
                             },
-                            lyricFontSize = "${lyricFontSize.toInt()}sp",
+                            lyricFontSize = "${lyricFontSize.roundToInt()}sp",
                             gradientBrightness = "${(gradientBrightnessMultiplier * 100).toInt()}%",
                             keepScreenOn = keepScreenOnEnabled,
                             playButtonRotate = playButtonRotateEnabled,
@@ -632,18 +632,27 @@ fun MyMusicScreenV2(
             onDismiss = { showLyricSourceDialog = false }
         )
 
-        // 歌词字号
+        // 预览与播放器共用字重、行高和逐字渲染。
+        val lyricRange = PlaybackSettingsStore.lyricSizeRange
+        val setSize: (Float) -> Unit = { value ->
+            val size = value.roundToInt().toFloat()
+            if (size != lyricFontSize) {
+                lyricFontSize = size
+                PlaybackSettingsStore.setLyricFontSize(context, size)
+            }
+        }
         MochiSliderDialog(
             visible = showLyricFontSizeDialog,
             title = "歌词字体大小",
             value = lyricFontSize,
-            valueRange = 12f..32f,
-            valueText = "${lyricFontSize.toInt()}sp",
-            onValueChange = {
-                lyricFontSize = it
-                PlaybackSettingsStore.setLyricFontSize(context, it)
-            },
-            onDismiss = { showLyricFontSizeDialog = false }
+            valueRange = lyricRange,
+            steps = (lyricRange.endInclusive - lyricRange.start).toInt() - 1,
+            valueText = "${lyricFontSize.roundToInt()} sp",
+            onValueChange = setSize,
+            onDismiss = { showLyricFontSizeDialog = false },
+            preview = {
+                LyricSizePreview(lyricFontSize) { setSize(PlaybackSettingsStore.DEFAULT_LYRIC_SIZE) }
+            }
         )
 
         // 播放按钮形状

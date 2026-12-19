@@ -489,7 +489,7 @@ class BackupManager(private val context: Context) {
         }
 
         (settings["lyricFontSize"] as? Number)?.let {
-            PlaybackSettingsStore.setLyricFontSize(context, it.toFloat().coerceIn(12f, 32f))
+            PlaybackSettingsStore.setLyricFontSize(context, it.toFloat())
         }
         (settings["keepScreenOn"] as? Boolean)?.let {
             PlaybackSettingsStore.setKeepScreenOnEnabled(context, it)

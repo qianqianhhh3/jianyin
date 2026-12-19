@@ -25,8 +25,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -93,7 +91,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -157,12 +154,10 @@ import com.qian.jianyin.playback.AudioPlaybackService
 import com.qian.jianyin.playback.DesktopLyricService
 import com.qian.jianyin.playback.DesktopLyricSettings
 import com.qian.jianyin.ui.JianYinTheme
-import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.CirroPlayerMotion
 import com.qian.jianyin.ui.components.CirroSprings
 import com.qian.jianyin.ui.components.MorphingPlayPauseButton
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
-import com.qian.jianyin.ui.components.rememberCoverPainterCache
 import com.qian.jianyin.ui.shapes.PlayButtonShape
 import com.qian.jianyin.ui.view.ShaderBackground
 import com.qian.jianyin.util.VibrationManager
@@ -1040,7 +1035,7 @@ private fun ProgressStyleOption(
  * 不显示序号；整页只占据播放器的歌词位置，背景与底部控件保持原样
  */
 @Composable
-private fun QueuePage(vm: MusicViewModel) {
+internal fun QueuePage(vm: MusicViewModel) {
     // 队列是 SnapshotStateList，这里直接读它：删一项、拖一下都立刻重组，不能再 remember 缓存成快照
     val queue = vm.playQueue
     val current = vm.currentSong.value
@@ -1799,32 +1794,6 @@ private fun CompactIconButton(
 }
 
 /**
- * 圆形色调按钮
- * 在深色/浅色背景上都成立的低干扰容器，用于播放器里的次级操作
- * @param size 容器直径
- * @param onClick 点击回调
- * @param containerColor 容器底色
- */
-@Composable
-private fun CircleActionButton(
-    size: Dp,
-    onClick: () -> Unit,
-    containerColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(containerColor)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-/**
  * 胶囊形次级按钮
  * 用于播放器的上一首/下一首：用横向伸展的形状占据控制行两侧，避免把按钮间距硬拉大
  * @param width 容器宽度
@@ -1893,7 +1862,7 @@ private fun PillActionButton(
  * 显示完整播放器界面，包含封面、歌词、控制按钮等
  * @param vm 音乐视图模型
  */
-@OptIn(ExperimentalAnimationApi::class, ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalAnimationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FullPlayerScreen(
     vm: MusicViewModel,
@@ -2022,323 +1991,39 @@ fun FullPlayerScreen(
         val seekPreview = remember(song.source, song.id, song.cid, lyricMode, isVisible, vm.progressBarStyle.value) {
             mutableStateOf<Long?>(null)
         }
-        // 保留封面流光，让文字所在的中段有稳定的明暗对比。
-        val lyricTint by animateFloatAsState(
-            if (lyricMode) 1f else 0f, tween(320), label = "lyricTint"
+        // 标题、封面和底栏共用同一条可中断的弹簧曲线，反向切换时从当前位置接续。
+        val collapse = animateFloatAsState(
+            if (lyricMode) 1f else 0f,
+            animationSpec = CirroSprings.smooth(560, visibilityThreshold = 0.0005f),
+            label = "playerCollapse"
         )
-        if (lyricTint > 0f) {
-            val surface = MaterialTheme.colorScheme.surface
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to surface.copy(alpha = 0.12f * lyricTint),
-                0.36f to surface.copy(alpha = 0.56f * lyricTint),
-                0.72f to surface.copy(alpha = 0.32f * lyricTint),
+        val surface = MaterialTheme.colorScheme.surface
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = collapse.value }
+            .background(Brush.verticalGradient(
+                0f to surface.copy(alpha = 0.12f),
+                0.36f to surface.copy(alpha = 0.56f),
+                0.72f to surface.copy(alpha = 0.32f),
                 1f to Color.Transparent
             )))
-        }
 
-        SharedTransitionLayout {
-            val coverShape = MochiRoundedRectangle(24.dp)
-            val compactCoverShape = MochiRoundedRectangle(8.dp)
-            val coverPlaceholder = rememberCoverPlaceholderPainter()
-            val coverPainterCache = rememberCoverPainterCache()
-            // 封面模式收窄左右边距，让封面更饱满；歌词模式保持 24dp 阅读边距
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // 顶部栏 + 中间区域：包裹在 AnimatedContent 中实现共享元素切换
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    AnimatedContent(
-                        targetState = when {
-                            showQueue -> 2
-                            showLrc -> 1
-                            else -> 0
-                        },
-                        transitionSpec = {
-                            val enter = if (targetState == 1) {
-                                fadeIn(tween(230)) + scaleIn(
-                                    initialScale = 0.94f,
-                                    transformOrigin = TransformOrigin(0.5f, 0.3f),
-                                    animationSpec = CirroSprings.smooth(430)
-                                )
-                            } else {
-                                fadeIn(tween(280)) + slideInVertically(tween(320)) { it / 18 }
-                            }
-                            val exit = if (initialState == 1) {
-                                fadeOut(tween(160)) + scaleOut(
-                                    targetScale = 0.94f,
-                                    transformOrigin = TransformOrigin(0.5f, 0.3f),
-                                    animationSpec = tween(220)
-                                )
-                            } else {
-                                fadeOut(tween(180)) + slideOutVertically(tween(240)) { -it / 24 }
-                            }
-                            enter togetherWith exit
-                        },
-                        label = "playerMode",
-                        modifier = Modifier.fillMaxSize()
-                    ) { playerMode ->
-                        val isLrc = playerMode == 1
-                        val isQueue = playerMode == 2
-                        Column(Modifier.fillMaxSize()) {
-                            // 顶部栏：封面模式不占用顶部空间；歌词模式显示小封面 + 标题 + 收藏 + 三点
-                            if (isLrc) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .statusBarsPadding()
-                                        .padding(top = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // 小封面（共享元素）+ 标题，点击回到封面模式
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { showLrc = !showLrc }
-                                    ) {
-                                        Card(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .sharedElement(
-                                                    rememberSharedContentState(key = "fullscreen_cover"),
-                                                    animatedVisibilityScope = this@AnimatedContent,
-                                                    clipInOverlayDuringTransition = OverlayClip(compactCoverShape)
-                                                )
-                                                .clip(compactCoverShape),
-                                            shape = compactCoverShape,
-                                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                                        ) {
-                                            CrossfadeCover(
-                                                url = song.pic,
-                                                placeholder = coverPlaceholder,
-                                                cache = coverPainterCache,
-                                                modifier = Modifier.fillMaxSize().clip(compactCoverShape),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        }
-                                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                                            Text(
-                                                song.name,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                song.artist,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    // 收藏星标：收藏是实心主色，取消收藏是空心灰，点下去立刻换
-                                    CompactIconButton(
-                                        size = 44.dp,
-                                        onClick = { vm.toggleFavoriteCurrentSong() }
-                                    ) {
-                                        val favorited = vm.isCurrentSongFavorited.value
-                                        val busy = vm.isFavoriteBusy.value
-                                        // 换态时轻轻弹一下，让「点了有效果」这件事一眼看得见
-                                        val scale by animateFloatAsState(
-                                            targetValue = if (favorited) 1f else 0.88f,
-                                            animationSpec = spring(dampingRatio = 0.42f, stiffness = 900f),
-                                            label = "favoriteScale"
-                                        )
-                                        MochiIcon(
-                                            name = "star",
-                                            contentDescription = if (favorited) "取消收藏" else "收藏",
-                                            tint = if (favorited) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            size = 26.dp,
-                                            style = if (favorited) MochiIconStyle.Filled else MochiIconStyle.Outline,
-                                            modifier = Modifier.graphicsLayer {
-                                                scaleX = scale
-                                                scaleY = scale
-                                                alpha = if (busy) 0.45f else 1f
-                                            }
-                                        )
-                                    }
-                                    CompactIconButton(size = 44.dp, onClick = { showMoreMenu = true }) {
-                                        MochiIcon(
-                                            name = "ellipsis-vertical",
-                                            contentDescription = "更多",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            size = 26.dp,
-                                            style = MochiIconStyle.Filled
-                                        )
-                                    }
-                                }
-                            }
-
-                            // 中间区域：按可用空间计算封面边长，保证放大后仍不挤压底部控件
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(top = if (isLrc) 0.dp else 12.dp)
-                                    .padding(bottom = if (isLrc) 0.dp else 38.dp)
-                                    // 歌词与进度条等底部控件共用 16dp 边距，保持左边缘对齐
-                                    .clickable(
-                                        enabled = !showQueue,
-                                        indication = null,
-                                        interactionSource = remember { MutableInteractionSource() }
-                                    ) { showLrc = !showLrc },
-                                contentAlignment = when {
-                                    isQueue -> Alignment.TopStart
-                                    isLrc -> Alignment.CenterStart
-                                    else -> Alignment.BottomCenter
-                                }
-                            ) {
-                                val coverSide = minOf(maxWidth * 0.97f, maxHeight)
-                                if (isQueue) {
-                                    // 播放列表：只替换歌词区，播放控件与背景保持不变
-                                    QueuePage(vm = vm)
-                                } else if (!isLrc) {
-                                    // 封面模式：大封面（共享元素）
-                                    Card(
-                                        modifier = Modifier
-                                            .size(coverSide)
-                                            .sharedElement(
-                                                rememberSharedContentState(key = "fullscreen_cover"),
-                                                animatedVisibilityScope = this@AnimatedContent,
-                                                clipInOverlayDuringTransition = OverlayClip(coverShape)
-                                            )
-                                            .clip(coverShape),
-                                        shape = coverShape,
-                                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(coverShape)
-                                        ) {
-                                            // 新图解码完成后再和旧图交叉淡入，加载期间继续显示上一张
-                                            CrossfadeCover(
-                                                url = song.pic,
-                                                placeholder = coverPlaceholder,
-                                                cache = coverPainterCache,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                            // 分p视频胶囊标识
-                                            if (song.isPartOfMultiPage && song.pageCount > 1) {
-                                                MultiPageTaijiBadge(
-                                                    pageIndex = song.pageIndex,
-                                                    pageCount = song.pageCount,
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .padding(8.dp)
-                                                )
-                                            }
-                                            // 试听片段标识
-                                            if (song.isPreview) {
-                                                PreviewBadge(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .padding(8.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    key(song.source, song.id, song.cid) {
-                                        MochiLyrics(vm, song, seekPreview)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            PlayerStage(
+                vm, song, collapse, lyricMode, showQueue, seekPreview,
+                onToggle = { showLrc = !showLrc },
+                onMore = { showMoreMenu = true },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = if (lyricMode) 8.dp else 16.dp)
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !lyricMode,
-                    enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(280)) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(240)) + fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                song.name,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                song.artist,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        // 收藏：收藏是实心主色，取消收藏是空心灰，点下去立刻换
-                        CircleActionButton(
-                            size = 44.dp,
-                            onClick = { vm.toggleFavoriteCurrentSong() }
-                        ) {
-                            val favorited = vm.isCurrentSongFavorited.value
-                            val busy = vm.isFavoriteBusy.value
-                            val scale by animateFloatAsState(
-                                targetValue = if (favorited) 1f else 0.88f,
-                                animationSpec = spring(dampingRatio = 0.42f, stiffness = 900f),
-                                label = "favoriteScale"
-                            )
-                            MochiIcon(
-                                name = "star",
-                                contentDescription = if (favorited) "取消收藏" else "收藏",
-                                tint = if (favorited) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                size = 24.dp,
-                                style = if (favorited) MochiIconStyle.Filled else MochiIconStyle.Outline,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    alpha = if (busy) 0.45f else 1f
-                                }
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        CircleActionButton(size = 44.dp, onClick = { showMoreMenu = true }) {
-                            MochiIcon(
-                                name = "ellipsis-vertical",
-                                contentDescription = "更多",
-                                tint = MaterialTheme.colorScheme.primary,
-                                size = 24.dp,
-                                style = MochiIconStyle.Filled
-                            )
-                        }
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)
+                    .graphicsLayer {
+                        val t = collapse.value
+                        translationY = (8f * t + 28f * t * (1f - t)).dp.toPx()
                     }
-                }
+            ) {
                 MusicSlider(vm, if (lyricMode) seekPreview else null)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -2508,7 +2193,6 @@ fun FullPlayerScreen(
                 }
             }
         }
-    }
     }
     
     // 定时关闭对话框

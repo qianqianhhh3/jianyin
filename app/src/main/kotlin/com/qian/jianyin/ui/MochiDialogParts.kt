@@ -334,7 +334,8 @@ internal fun MochiSliderDialog(
     onValueChange: (Float) -> Unit,
     onDismiss: () -> Unit,
     message: String? = null,
-    steps: Int = 0
+    steps: Int = 0,
+    preview: (@Composable () -> Unit)? = null
 ) {
     if (!visible) return
     AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
@@ -368,6 +369,7 @@ internal fun MochiSliderDialog(
                         steps = steps,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    preview?.invoke()
                     Spacer(Modifier.height(8.dp))
                 }
             }

@@ -16,6 +16,8 @@ object PlaybackSettingsStore {
     private const val KEY_PLAY_BUTTON_SHAPE = "play_button_shape"     // 播放按钮固定形状 key
 
     // ========== 歌词字体大小设置 ==========
+    const val DEFAULT_LYRIC_SIZE = 26f
+    val lyricSizeRange = 12f..36f
 
     /**
      * 获取歌词字体大小
@@ -24,7 +26,7 @@ object PlaybackSettingsStore {
      */
     fun getLyricFontSize(context: Context): Float {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_LYRIC_FONT_SIZE, 26f)
+            .getFloat(KEY_LYRIC_FONT_SIZE, DEFAULT_LYRIC_SIZE).coerceIn(lyricSizeRange)
     }
 
     /**
@@ -34,7 +36,7 @@ object PlaybackSettingsStore {
      */
     fun setLyricFontSize(context: Context, fontSize: Float) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putFloat(KEY_LYRIC_FONT_SIZE, fontSize)
+            .putFloat(KEY_LYRIC_FONT_SIZE, fontSize.coerceIn(lyricSizeRange))
             .apply()
     }
 

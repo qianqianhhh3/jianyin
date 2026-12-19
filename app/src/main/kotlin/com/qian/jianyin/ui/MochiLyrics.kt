@@ -27,9 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qian.jianyin.ui.components.CirroSprings
@@ -64,7 +61,6 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
     val size = remember { PlaybackSettingsStore.getLyricFontSize(context).sp }
     val clock = rememberLyricClock(vm.player, preview)
     val seeking by remember(preview) { derivedStateOf { preview.value != null } }
-    val playing = vm.isPlaying.value && !vm.isLoading.value && !seeking
     val gaps = remember(lines) { lyricGaps(lines) }
     val current by remember(lines, clock) {
         derivedStateOf { findCurrentLineIndex(lines, clock.value) }
@@ -193,14 +189,14 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                             }
                             .padding(horizontal = 8.dp, vertical = 13.dp)
                     ) {
-                        LyricText(clock, playing, line, active, size)
+                        LyricText(clock, line, active, size)
                         translations[index]?.let {
                             Spacer(Modifier.height(6.dp))
-                            LyricText(clock, playing, it, active, size * 0.72f, secondary = true)
+                            LyricText(clock, it, active, size * 0.72f, secondary = true)
                         }
                         readings[index]?.let {
                             Spacer(Modifier.height(4.dp))
-                            LyricText(clock, playing, it, active, size * 0.65f, secondary = true)
+                            LyricText(clock, it, active, size * 0.65f, secondary = true)
                         }
                     }
                 }
@@ -250,39 +246,32 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
 }
 
 @Composable
-private fun LyricText(
-    clock: State<Long>,
-    playing: Boolean,
-    line: LyricEntry,
-    active: Boolean,
-    size: TextUnit,
-    secondary: Boolean = false
-) {
-    val colors = MaterialTheme.colorScheme
-    val ink = if (active) colors.primary else colors.onSurface
-    val color = if (secondary) ink.copy(alpha = 0.78f) else ink
-    if (active && !line.words.isNullOrEmpty()) {
-        AppleMusicActiveLine(
-            line = line,
-            clock = clock,
-            activeColor = color,
-            inactiveColor = ink.copy(alpha = 0.38f),
-            fontSize = size,
-            fadeWidth = if (secondary) 10.dp else 16.dp,
-            playing = playing,
-            weight = if (secondary) FontWeight.Medium else FontWeight.Bold,
-            spec = LyricVisualSpec(glowColor = colors.primary, glowAlpha = 0.22f, glowRadiusExpanded = 24.dp)
-        )
-    } else {
-        Text(
-            text = line.text,
-            color = color,
-            style = TextStyle(
-                fontWeight = if (secondary) FontWeight.Medium else FontWeight.Bold,
-                fontSize = size,
-                lineHeight = size * 1.32f,
-                letterSpacing = 0.sp
-            )
-        )
+internal fun LyricSizePreview(fontSize: Float, reset: () -> Unit) {
+    val sample = remember {
+        LyricEntry(0, 3200, "追一束光", listOf(
+            WordTiming(0, 550, 1), WordTiming(550, 950, 1),
+            WordTiming(950, 1500, 1), WordTiming(1500, 3200, 1)
+        ))
+    }
+    val translation = remember { LyricEntry(0, 3200, "Follow the light") }
+    val time = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { time.longValue = ((it - start) / 1_000_000L) % 4200L }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 106.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f), MochiRoundedRectangle(18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            LyricText(time, sample, true, fontSize.sp)
+            Spacer(Modifier.height(6.dp))
+            LyricText(time, translation, true, fontSize.sp * 0.72f, secondary = true)
+        }
+        TextButton(onClick = reset, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("恢复默认字号 · ${PlaybackSettingsStore.DEFAULT_LYRIC_SIZE.toInt()} sp")
+        }
     }
 }
