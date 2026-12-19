@@ -1915,6 +1915,10 @@ fun FullPlayerScreen(
     val song = vm.currentSong.value ?: return
     var showLrc by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var sharing by remember(song.source, song.id, song.cid, isVisible) { mutableStateOf(false) }
+    if (sharing) {
+        SongShareDialog(song, vm.currentLrc.toList(), vm.currentLineIndex.intValue) { sharing = false }
+    }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showProgressBarStyleDialog by remember { mutableStateOf(false) }
     var songAlbumId by remember(song.id) { mutableStateOf("") }
@@ -2659,6 +2663,14 @@ fun FullPlayerScreen(
 
                         // 全部条目排在同一张分组卡片里，不再按来源拆成多块
                         MochiListSection {
+                            MochiListRow(
+                                title = "分享歌曲",
+                                leading = { MochiIcon("share-social", style = MochiIconStyle.Filled) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    sharing = true
+                                }
+                            )
                             if (!song.isLocal) {
                                 MochiListRow(
                                     title = if (isDownloading) "下载中…" else "下载歌曲",
