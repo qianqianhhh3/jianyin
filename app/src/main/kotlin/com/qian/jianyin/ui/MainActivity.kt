@@ -159,6 +159,7 @@ import com.qian.jianyin.playback.DesktopLyricSettings
 import com.qian.jianyin.ui.JianYinTheme
 import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.CirroPlayerMotion
+import com.qian.jianyin.ui.components.CirroSprings
 import com.qian.jianyin.ui.components.MorphingPlayPauseButton
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.components.rememberCoverPainterCache
@@ -882,10 +883,10 @@ fun toggleDesktopLyric(
  * 音乐进度滑块
  * 用于显示和控制音乐播放进度
  * @param vm 音乐视图模型
- * @param style 样式参数，默认为 0
+ * @param preview 歌词模式拖动时的预览位置，封面模式为空
  */
 @Composable
-fun MusicSlider(vm: MusicViewModel) {
+private fun MusicSlider(vm: MusicViewModel, preview: MutableState<Long?>?) {
     // 进度条只在播放页可见时才值得 250ms 的位置快照；离开页面这里一撤，
     // ViewModel 的 ticker 立刻退回 1s，后台放歌不再空转主线程。
     DisposableEffect(Unit) {
@@ -893,18 +894,42 @@ fun MusicSlider(vm: MusicViewModel) {
         onDispose { vm.detachPositionConsumer() }
     }
 
-    val pos = vm.currentPosition.longValue.toFloat()
+    val pos = (preview?.value ?: vm.currentPosition.longValue).toFloat()
+    // 歌词页拖动时只预览，松手再让播放器跳转，避免网络歌曲反复缓冲。
+    fun change(value: Float) {
+        if (preview == null) vm.seekTo(value.toLong()) else preview.value = value.toLong()
+    }
+    fun commit() {
+        preview?.value?.let { vm.seekTo(it) }
+        preview?.value = null
+    }
     val total = vm.totalDuration.longValue.coerceAtLeast(1L).toFloat()
     val colorScheme = MaterialTheme.colorScheme
     val primaryColor = colorScheme.primary
     val progress = (pos / total).coerceIn(0f, 1f)
     
+    val trackInput = Modifier
+        .pointerInput(total, preview) {
+            detectTapGestures { offset ->
+                vm.seekTo(((offset.x / size.width).coerceIn(0f, 1f) * total).toLong())
+            }
+        }
+        .pointerInput(total, preview) {
+            detectDragGestures(
+                onDragEnd = ::commit,
+                onDragCancel = { preview?.value = null }
+            ) { event, _ ->
+                change((event.position.x / size.width).coerceIn(0f, 1f) * total)
+            }
+        }
+
     when (vm.progressBarStyle.value) {
         ProgressBarStyle.DEFAULT -> {
             // 默认样式
             Slider(
                 value = pos.coerceIn(0f, total),
-                onValueChange = { vm.seekTo(it.toLong()) },
+                onValueChange = ::change,
+                onValueChangeFinished = ::commit,
                 valueRange = 0f..total,
                 colors = SliderDefaults.colors(
                     thumbColor = primaryColor,
@@ -918,7 +943,8 @@ fun MusicSlider(vm: MusicViewModel) {
             // 圆条样式
             Slider(
                 value = pos.coerceIn(0f, total),
-                onValueChange = { vm.seekTo(it.toLong()) },
+                onValueChange = ::change,
+                onValueChangeFinished = ::commit,
                 valueRange = 0f..total,
                 colors = SliderDefaults.colors(
                     thumbColor = primaryColor,
@@ -930,7 +956,7 @@ fun MusicSlider(vm: MusicViewModel) {
         }
         ProgressBarStyle.WAVY -> {
             // 流动波浪样式：已播放段是一条向前滚动的波浪，暂停/拖动时收平
-            WavyProgressSlider(vm)
+            WavyProgressSlider(vm.isPlaying.value && preview?.value == null, progress, trackInput)
         }
         ProgressBarStyle.AUDIO -> {
             // 音频波形图样式 - 固定波形高度
@@ -958,27 +984,7 @@ fun MusicSlider(vm: MusicViewModel) {
                         )
                     }
                 }
-                // 优化点击和拖动事件，实现点击和拖动跳转进度
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures {
-                                val width = size.width
-                                val clickProgress = (it.x / width).coerceIn(0f, 1f)
-                                val newPosition = (clickProgress * total).toLong()
-                                vm.seekTo(newPosition)
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectDragGestures {change, _ ->
-                                val width = size.width
-                                val dragProgress = (change.position.x / width).coerceIn(0f, 1f)
-                                val newPosition = (dragProgress * total).toLong()
-                                vm.seekTo(newPosition)
-                            }
-                        }
-                )
+                Box(Modifier.fillMaxSize().then(trackInput))
             }
         }
     }
@@ -1438,14 +1444,9 @@ private fun ProgressStylePreview(style: ProgressBarStyle, selected: Boolean) {
  * 流动波浪进度条
  * 参考 Cirro 的 WavyLinearProgress：已播放部分是向前滚动的波浪，暂停或拖动时收成直线，
  * 未播放部分保持细直线，位置头是一根圆角竖条
- * @param vm 音乐视图模型
  */
 @Composable
-private fun WavyProgressSlider(vm: MusicViewModel) {
-    val pos = vm.currentPosition.longValue.toFloat()
-    val total = vm.totalDuration.longValue.coerceAtLeast(1L).toFloat()
-    val progress = (pos / total).coerceIn(0f, 1f)
-    val isPlaying = vm.isPlaying.value
+private fun WavyProgressSlider(isPlaying: Boolean, progress: Float, trackInput: Modifier) {
     val activeColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
     val headColor = MaterialTheme.colorScheme.primary
@@ -1477,18 +1478,7 @@ private fun WavyProgressSlider(vm: MusicViewModel) {
         modifier = Modifier
             .fillMaxWidth()
             .height(28.dp)
-            .pointerInput(total) {
-                detectTapGestures { offset ->
-                    val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                    vm.seekTo((fraction * total).toLong())
-                }
-            }
-            .pointerInput(total) {
-                detectDragGestures { change, _ ->
-                    val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                    vm.seekTo((fraction * total).toLong())
-                }
-            }
+            .then(trackInput)
     ) {
         val stroke = 4.dp.toPx()
         val cap = stroke / 2f
@@ -2030,6 +2020,9 @@ fun FullPlayerScreen(
         ))
 
         val lyricMode = showLrc && !showQueue
+        val seekPreview = remember(song.source, song.id, song.cid, lyricMode, isVisible, vm.progressBarStyle.value) {
+            mutableStateOf<Long?>(null)
+        }
         // 保留封面流光，让文字所在的中段有稳定的明暗对比。
         val lyricTint by animateFloatAsState(
             if (lyricMode) 1f else 0f, tween(320), label = "lyricTint"
@@ -2069,16 +2062,25 @@ fun FullPlayerScreen(
                             else -> 0
                         },
                         transitionSpec = {
-                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) +
-                                slideInVertically(
-                                    initialOffsetY = { it / 18 },
-                                    animationSpec = tween(320, easing = FastOutSlowInEasing)
-                                )) togetherWith
-                                (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                                    slideOutVertically(
-                                        targetOffsetY = { -it / 24 },
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                    ))
+                            val enter = if (targetState == 1) {
+                                fadeIn(tween(230)) + scaleIn(
+                                    initialScale = 0.94f,
+                                    transformOrigin = TransformOrigin(0.5f, 0.3f),
+                                    animationSpec = CirroSprings.smooth(430)
+                                )
+                            } else {
+                                fadeIn(tween(280)) + slideInVertically(tween(320)) { it / 18 }
+                            }
+                            val exit = if (initialState == 1) {
+                                fadeOut(tween(160)) + scaleOut(
+                                    targetScale = 0.94f,
+                                    transformOrigin = TransformOrigin(0.5f, 0.3f),
+                                    animationSpec = tween(220)
+                                )
+                            } else {
+                                fadeOut(tween(180)) + slideOutVertically(tween(240)) { -it / 24 }
+                            }
+                            enter togetherWith exit
                         },
                         label = "playerMode",
                         modifier = Modifier.fillMaxSize()
@@ -2263,7 +2265,7 @@ fun FullPlayerScreen(
                                     }
                                 } else {
                                     key(song.source, song.id, song.cid) {
-                                        MochiLyrics(vm, song)
+                                        MochiLyrics(vm, song, seekPreview)
                                     }
                                 }
                             }
@@ -2347,11 +2349,11 @@ fun FullPlayerScreen(
                         }
                     }
                 }
-                MusicSlider(vm)
+                MusicSlider(vm, if (lyricMode) seekPreview else null)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Text(
-                        formatTime(vm.currentPosition.longValue),
+                        formatTime(seekPreview.value ?: vm.currentPosition.longValue),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         fontSize = 13.sp
                     )

@@ -70,7 +70,7 @@ object LyricParser {
         }
     }
 
-    /** 解析 LRC 逐行歌词（跳过空行和元数据行） */
+    /** 解析 LRC 逐行歌词（保留带时间戳的空行作为上一句的结束标记） */
     private fun parseLrc(lrc: String): List<LyricEntry> {
         val normalizedLrc = normalizeLegacyLrcTimestamps(lrc)
         val tag = Regex("""\[(\d{2}):(\d{2})(?:[.:](\d{2,3}))?]""")
@@ -95,15 +95,14 @@ object LyricParser {
             }
             val time = mm * 60_000L + ss * 1_000L + ms
             val text = line.substring(m.range.last + 1).trim()
-            if (text.isNotEmpty()) {
-                timeline.add(time to text)
-            }
+            timeline.add(time to text)
         }
 
         timeline.sortBy { it.first }
         val out = mutableListOf<LyricEntry>()
         for (i in timeline.indices) {
             val (start, text) = timeline[i]
+            if (text.isEmpty()) continue
             val end = if (i < timeline.lastIndex) timeline[i + 1].first else start + 5_000L
             out.add(LyricEntry(start, end, text))
         }

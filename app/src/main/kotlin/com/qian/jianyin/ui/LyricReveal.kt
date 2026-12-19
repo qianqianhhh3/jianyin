@@ -12,12 +12,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -38,7 +35,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
@@ -307,24 +303,25 @@ fun Modifier.multilineGradientReveal(
 // ═══════════════════════════════════════════════
 // 当前活动行（底版 + 高亮 + 光晕）
 // - 光晕：Animatable 动画，.value 仅在 drawBehind 内部读 → 不触发重组
-// - 逐字揭示：withFrameNanos 帧级插值，写入 mutableFloatStateOf，仅在 drawWithContent 读 → 不触发重组
+// - 逐字揭示：仅在绘制阶段读取共享时钟的字符进度
 // ═══════════════════════════════════════════════
 
 @Composable
 fun AppleMusicActiveLine(
     line: LyricEntry,
-    currentTimeMs: Long,
+    clock: State<Long>,
     activeColor: Color,
     inactiveColor: Color,
     fontSize: TextUnit,
     fadeWidth: Dp = 12.dp,
-    playbackSpeed: Float,
+    playing: Boolean,
+    weight: FontWeight,
     spec: LyricVisualSpec = LyricVisualSpec()
 ) {
     val textStyle = TextStyle(
         lineHeight = fontSize * 1.32f,
         fontSize = fontSize,
-        fontWeight = FontWeight.Bold,
+        fontWeight = weight,
         textAlign = TextAlign.Start,
         letterSpacing = 0.sp
     )
@@ -342,43 +339,22 @@ fun AppleMusicActiveLine(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val isLayoutReady by remember { derivedStateOf { layout != null } }
 
-    // ── 帧级插值的逐字揭示偏移（mutableFloatStateOf → draw 阶段读取，不触发重组）──
-    val interpolatedRevealChars = remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(currentTimeMs, isLayoutReady, line, playbackSpeed) {
-        if (!isLayoutReady) return@LaunchedEffect
-
-        // VM 更新到达时：重置锚点
-        val progress = calculateLineProgress(line, currentTimeMs).coerceIn(0f, 1f)
-        interpolatedRevealChars.floatValue = line.text.length * progress
-
-        // 当前行已结束 → 不必再插值
-        if (playbackSpeed <= 0f || currentTimeMs >= line.endTimeMs) return@LaunchedEffect
-
-        val anchorNanos = System.nanoTime()
-
-        while (isActive) {
-            val frameNanos = withFrameNanos { it }
-            val elapsedMs = (frameNanos - anchorNanos) / 1_000_000.0
-            val predictedMs = (currentTimeMs + elapsedMs * playbackSpeed).toLong()
-            val p = calculateLineProgress(line, predictedMs).coerceIn(0f, 1f)
-            interpolatedRevealChars.floatValue = line.text.length * p
-
-            if (predictedMs >= line.endTimeMs) break
-        }
+    val interpolatedRevealChars = remember(line, clock) {
+        derivedStateOf { line.text.length * calculateLineProgress(line, clock.value) }
     }
-
-    // ── 光晕动画 ──
     val mergedWords = remember(line.words) { mergeWordTimings(line.words) }
-    val isWordCurrentlyActive = remember(mergedWords, currentTimeMs) {
-        findActiveWord(mergedWords, currentTimeMs) != null
+    val isWordCurrentlyActive by remember(mergedWords, clock) {
+        derivedStateOf {
+            val now = clock.value
+            mergedWords.any { (_, start, end) -> now in (start - 80L)..(end + 80L) }
+        }
     }
 
     val headGlowRadiusAnim = remember { Animatable(0f) }
     val headGlowAlphaAnim = remember { Animatable(0f) }
 
-    LaunchedEffect(isWordCurrentlyActive, playbackSpeed) {
-        if (isWordCurrentlyActive && playbackSpeed > 0f) {
+    LaunchedEffect(isWordCurrentlyActive, playing) {
+        if (isWordCurrentlyActive && playing) {
             launch {
                 headGlowRadiusAnim.animateTo(
                     spec.glowRadiusExpanded.value,
@@ -401,7 +377,7 @@ fun AppleMusicActiveLine(
         modifier = Modifier.drawBehind {
             val radiusPx = headGlowRadiusAnim.value.dp.toPx()
             val alpha = headGlowAlphaAnim.value
-            val charset = interpolatedRevealChars.floatValue
+            val charset = interpolatedRevealChars.value
             if (layout != null && radiusPx > 0f && alpha > 0.01f) {
                 drawRadialHeadGlow(
                     layout = layout!!,

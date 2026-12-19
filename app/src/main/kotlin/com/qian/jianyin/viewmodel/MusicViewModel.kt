@@ -61,7 +61,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 播放页可见时的位置快照周期。
  * 全屏进度条按这个精度推进足够顺滑（4 分钟的歌，250ms 只走 0.1%），
- * 行内逐字高亮由 AppleMusicActiveLine 自己帧级插值，不吃快照频率。
+ * 大播放器歌词按帧读取共享播放时钟，不依赖快照频率。
  */
 private const val POSITION_TICK_FOREGROUND_MS = 250L
 
@@ -3027,7 +3027,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      *
      * 现在：位置快照前台 250ms / 后台 1s；歌词行二分查找且只在跨行时动 state；
      * MediaSession 的位置交给 setState(position, speed) 让系统自己外推，不再逐 tick 推送。
-     * 行内逐字动画由 AppleMusicActiveLine 用 withFrameNanos 自行插值，不依赖快照频率。
+     * 大播放器歌词按帧读取共享播放时钟，不依赖快照频率。
      */
     private fun startProgressUpdater() {
         progressJob?.cancel()
