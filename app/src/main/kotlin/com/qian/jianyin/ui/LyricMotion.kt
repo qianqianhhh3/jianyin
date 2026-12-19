@@ -1,6 +1,7 @@
 package com.qian.jianyin
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -15,11 +16,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import com.qian.jianyin.ui.components.CirroSprings
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // 整个面板共用播放器时钟。暂停时只接收跳转事件，拖动时以预览值为准。
@@ -147,12 +148,21 @@ internal fun InterludeDots(clock: State<Long>, start: Long, end: Long) {
     }
 }
 
+// 波形最大斜率约为 3.08。最多叠加四行时，延迟速度仍小于列表速度，避免后排先退再进。
+internal fun followLag(t: Float, delta: Float, itemSize: Int): Float {
+    if (delta <= 0f) return 0f
+    val wave = 4f * t * (1f - t)
+    return wave * wave * min(delta, itemSize.toFloat()) * 0.065f
+}
+
 // 真实列表移动负责命中测试和定位；仅在翻行途中给后续行一个受限的跟随延迟。
 @Stable
 internal class LyricFollowMotion {
     private var phase by mutableFloatStateOf(0f)
 
-    fun offset(relativeIndex: Int): Float = phase * relativeIndex.coerceIn(0, 4)
+    private var remainder by mutableFloatStateOf(0f)
+
+    fun offset(relativeIndex: Int): Float = remainder + phase * relativeIndex.coerceIn(0, 4)
 
     suspend fun follow(list: LazyListState, index: Int, immediate: Boolean, intervalMs: Long) {
         val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
@@ -162,17 +172,21 @@ internal class LyricFollowMotion {
         }
         val delta = item.offset.toFloat()
         if (abs(delta) < 1f) return
-        val duration = (intervalMs * 0.7f).toInt().coerceIn(240, 510)
-        val lag = min(abs(delta) * 0.1f, item.size * 0.09f)
+        val duration = (intervalMs * 0.8f).toInt().coerceIn(160, 510)
         try {
             list.scroll {
                 var consumed = 0f
-                animate(0f, 1f, animationSpec = CirroSprings.smooth(duration, visibilityThreshold = 0.001f)) { t, _ ->
-                    consumed += scrollBy(delta * t - consumed)
-                    phase = if (delta > 0f) 4f * t * (1f - t) * lag else 0f
+                animate(0f, 1f, animationSpec = tween(duration, easing = PlayerMotionEasing)) { t, _ ->
+                    // 列表布局只接受整像素，剩余的小数位移交给每行的合成层。
+                    val desired = delta * t
+                    val pixels = desired.roundToInt()
+                    consumed += scrollBy(pixels - consumed)
+                    remainder = pixels - desired
+                    phase = followLag(t, delta, item.size)
                 }
             }
         } finally {
+            remainder = 0f
             phase = 0f
         }
     }

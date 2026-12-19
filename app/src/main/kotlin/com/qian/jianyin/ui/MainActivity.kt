@@ -155,7 +155,6 @@ import com.qian.jianyin.playback.DesktopLyricService
 import com.qian.jianyin.playback.DesktopLyricSettings
 import com.qian.jianyin.ui.JianYinTheme
 import com.qian.jianyin.ui.components.CirroPlayerMotion
-import com.qian.jianyin.ui.components.CirroSprings
 import com.qian.jianyin.ui.components.MorphingPlayPauseButton
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.shapes.PlayButtonShape
@@ -1991,10 +1990,10 @@ fun FullPlayerScreen(
         val seekPreview = remember(song.source, song.id, song.cid, lyricMode, isVisible, vm.progressBarStyle.value) {
             mutableStateOf<Long?>(null)
         }
-        // 标题、封面和底栏共用同一条可中断的弹簧曲线，反向切换时从当前位置接续。
+        // 标题、封面和底栏共用同一条缓动曲线，反向切换时从当前位置接续。
         val collapse = animateFloatAsState(
             if (lyricMode) 1f else 0f,
-            animationSpec = CirroSprings.smooth(560, visibilityThreshold = 0.0005f),
+            animationSpec = tween(500, easing = PlayerMotionEasing),
             label = "playerCollapse"
         )
         val surface = MaterialTheme.colorScheme.surface

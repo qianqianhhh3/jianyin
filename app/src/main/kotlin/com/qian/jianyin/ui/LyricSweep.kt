@@ -112,9 +112,8 @@ private fun TextLayoutResult.prepareRows(slices: List<LyricSlice>, feather: Floa
             }
             SweepSegment(start, end, boundary, destination).also { boundary = destination }
         }
-        val dim = Color.White.copy(alpha = 0.2f)
         val mask = Brush.horizontalGradient(
-            if (rtl) listOf(dim, Color.White) else listOf(Color.White, dim),
+            if (rtl) listOf(Color.White, Color.Transparent) else listOf(Color.Transparent, Color.White),
             startX = -feather / 2, endX = feather / 2
         )
         // 遮罩按时间顺序推进，裁剪边界按视觉顺序排列，兼容从右到左的歌词。
@@ -122,7 +121,14 @@ private fun TextLayoutResult.prepareRows(slices: List<LyricSlice>, feather: Floa
     }
 }
 
-// 临界阻尼响应直接按播放时间采样，暂停、拖动和回退时无需重启动画。
+// 抬升略早于扫光，快字也留出连续的过渡；首尾速度为零，唱过后保持高度直到整行淡出。
+internal fun wordLift(ageMs: Long, durationMs: Long): Float {
+    val span = 460f + durationMs.coerceIn(0L, 1200L) * 0.3f
+    val t = ((ageMs + 80L) / span).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+// 长音强调直接按播放时间采样，暂停、拖动和回退时无需重启动画。
 internal fun lyricResponse(elapsedMs: Long, responseMs: Float): Float {
     if (elapsedMs <= 0) return 0f
     val x = elapsedMs * (2.0 * Math.PI) / responseMs
@@ -136,19 +142,26 @@ internal fun LyricText(
 ) {
     val colors = MaterialTheme.colorScheme
     val target = if (active) colors.primary else colors.onSurface
-    val ink by animateColorAsState(target.copy(alpha = if (secondary) 0.78f else 1f), tween(180), label = "lyricInk")
-    val focus = animateFloatAsState(if (active) 1f else 0f, tween(260), label = "lyricLift")
+    val ink = animateColorAsState(target.copy(alpha = if (secondary) 0.78f else 1f), tween(180), label = "lyricInk")
+    val focus = animateFloatAsState(if (active) 1f else 0f, tween(360, easing = PlayerMotionEasing), label = "lyricLift")
     val slices = remember(line) { if (line.words.isNullOrEmpty()) emptyList() else timedSlices(line) }
     var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
-    val motion = if (slices.isEmpty() || (!active && focus.value == 0f)) Modifier else {
-        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    val lifted by remember(focus) { derivedStateOf { focus.value > 0f } }
+    val animateWords = slices.isNotEmpty() && (active || lifted)
+    val motion = if (!animateWords) Modifier else {
+        Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+            colorFilter = ColorFilter.tint(ink.value)
+        }
             .drawWithCache {
                 val result = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
                 val rows = result.prepareRows(slices, size.toPx())
                 if (rows.isEmpty()) return@drawWithCache onDrawWithContent { drawContent() }
                 // 复用整段排版的绘制指令，按字形区域裁出各个音节，保留连字与字距。
                 val glyphs = obtainGraphicsLayer()
-                glyphs.record { drawText(result, color = ink) }
+                // 先栅格化一次再移动，避免每帧重绘文字时基线对齐整像素。主题色由外层统一叠加。
+                glyphs.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+                glyphs.record { drawText(result, color = Color.White) }
                 val lift = 2.dp.toPx()
                 val glow = 5.dp.toPx()
                 onDrawWithContent {
@@ -161,7 +174,7 @@ internal fun LyricText(
                             val timing = word.timing
                             val duration = timing.end - timing.start
                             val age = now - timing.start
-                            val rise = lyricResponse(age, 1650f)
+                            val rise = wordLift(age, duration)
                             val emphasis = if (!secondary && timing.limit - timing.first <= 7 && duration > 1000L) {
                                 val envelope = lyricResponse(age, duration.coerceAtMost(3000L).toFloat()) -
                                     lyricResponse(age - duration, 1650f)
@@ -173,20 +186,22 @@ internal fun LyricText(
                             translate(top = -lift * rise * strength) {
                                 scale(1f + 0.14f * emphasis * strength, pivot) {
                                     clipRect(left, row.top, right, row.bottom) {
-                                        if (emphasis > 0.01f) {
-                                            val shadow = Shadow(ink.copy(alpha = 0.4f * emphasis * strength), Offset.Zero, glow)
-                                            drawText(result, color = ink, shadow = shadow)
-                                        } else drawLayer(glyphs)
+                                        if (emphasis > 0f) {
+                                            val shadow = Shadow(Color.White.copy(alpha = 0.4f * emphasis * strength), Offset.Zero, glow)
+                                            drawText(result, color = Color.Transparent, shadow = shadow)
+                                        }
+                                        drawLayer(glyphs)
                                     }
                                 }
                             }
                         }
-                        if (active && now < row.segments.last().end) {
+                        if (now < row.segments.last().end) {
                             val cue = row.segments.lastOrNull { it.start <= now } ?: row.segments.first()
                             val center = cue.center(now)
                             translate(left = center) {
                                 drawRect(row.mask, Offset(-center, row.top),
-                                    Size(this.size.width, row.bottom - row.top), blendMode = BlendMode.DstIn)
+                                    Size(this.size.width, row.bottom - row.top),
+                                    alpha = 0.8f * strength, blendMode = BlendMode.DstOut)
                             }
                         }
                     }
@@ -194,7 +209,7 @@ internal fun LyricText(
             }
     }
     Text(
-        text = line.text, modifier = modifier.then(motion), color = ink,
+        text = line.text, modifier = modifier.then(motion), color = if (animateWords) target else ink.value,
         style = TextStyle(
             fontWeight = if (secondary) FontWeight.Medium else FontWeight.Bold,
             fontSize = size, lineHeight = size * 1.32f, letterSpacing = 0.sp

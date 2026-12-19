@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
-import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import kotlin.math.abs
 
@@ -148,7 +147,8 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                         active -> 1f
                         else -> 0.98f
                     },
-                    if (touching) CirroSprings.crisp(280) else CirroSprings.smooth(if (active) 540 else 340),
+                    if (touching) CirroSprings.crisp(280) else tween(if (active) 420 else 340, easing = PlayerMotionEasing),
+                    visibilityThreshold = 0.0001f,
                     label = "lyricScale"
                 )
                 val depth by animateFloatAsState(
@@ -200,17 +200,6 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                         }
                     }
                 }
-            }
-        }
-        if (browsing && !dragging && !inspecting && !seeking) {
-            TextButton(
-                onClick = { browsing = false },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp)
-                    .background(colors.surfaceContainerHigh.copy(alpha = 0.96f), MochiCapsule)
-            ) {
-                MochiIcon("locate", tint = colors.primary, size = 17.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("回到当前句")
             }
         }
     }

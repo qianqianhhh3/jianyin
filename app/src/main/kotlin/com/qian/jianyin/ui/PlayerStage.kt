@@ -1,6 +1,7 @@
 package com.qian.jianyin
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -30,6 +32,12 @@ import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.components.rememberCoverPainterCache
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.shape.MochiRoundedRectangle
+
+// 两端速度均为零，落定时加速度也为零。大幅位移走完固定时长，避免按进度阈值截断尾帧。
+internal val PlayerMotionEasing = Easing { t ->
+    val remaining = 1f - t
+    1f - remaining * remaining * remaining * (1f + 3f * t)
+}
 
 // 标题略晚于封面起步。用同一条轨迹限定歌词可见区域，切换中途反向也不会穿过文字。
 internal fun titleTravel(t: Float): Float = t * (0.6f + 0.4f * t)
@@ -131,7 +139,11 @@ internal fun PlayerStage(
         // 整排只移动一次。文字和图标的内部动效不会改变父布局的高度。
         Row(
             modifier = Modifier.fillMaxWidth().height(titleHeight)
-                .graphicsLayer { translationY = bottom.toPx() - travel.toPx() * titleTravel(collapse.value) },
+                .graphicsLayer {
+                    // 整排按浮点位置合成，慢速收尾时文字和图标共用亚像素位移。
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    translationY = bottom.toPx() - travel.toPx() * titleTravel(collapse.value)
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
