@@ -1,7 +1,7 @@
 package com.qian.jianyin
 
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
+import ui.feice.mochi.anim.MochiSprings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -150,7 +150,7 @@ internal fun InterludeDots(clock: State<Long>, start: Long, end: Long) {
 
 // 波形最大斜率约为 3.08。最多叠加四行时，延迟速度仍小于列表速度，避免后排先退再进。
 internal fun followLag(t: Float, delta: Float, itemSize: Int): Float {
-    if (delta <= 0f) return 0f
+    if (delta <= 0f || t >= 1f) return 0f
     val wave = 4f * t * (1f - t)
     return wave * wave * min(delta, itemSize.toFloat()) * 0.065f
 }
@@ -172,11 +172,12 @@ internal class LyricFollowMotion {
         }
         val delta = item.offset.toFloat()
         if (abs(delta) < 1f) return
-        val duration = (intervalMs * 0.8f).toInt().coerceIn(160, 510)
+        val duration = (intervalMs * 0.48f).toInt().coerceIn(145, 445)
         try {
             list.scroll {
                 var consumed = 0f
-                animate(0f, 1f, animationSpec = tween(duration, easing = PlayerMotionEasing)) { t, _ ->
+                val spring = MochiSprings.bouncy(duration, extraBounce = -0.06, visibilityThreshold = 0.0003f)
+                animate(0f, 1f, animationSpec = spring) { t, _ ->
                     // 列表布局只接受整像素，剩余的小数位移交给每行的合成层。
                     val desired = delta * t
                     val pixels = desired.roundToInt()

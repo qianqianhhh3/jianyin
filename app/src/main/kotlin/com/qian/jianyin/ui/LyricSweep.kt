@@ -1,6 +1,8 @@
 package com.qian.jianyin
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FloatSpringSpec
+import ui.feice.mochi.anim.MochiSprings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
@@ -121,11 +123,17 @@ private fun TextLayoutResult.prepareRows(slices: List<LyricSlice>, feather: Floa
     }
 }
 
-// 抬升略早于扫光，快字也留出连续的过渡；首尾速度为零，唱过后保持高度直到整行淡出。
+// 用播放时间采样同一条 Mochi 弹簧，暂停、拖动和字号预览都不需要为每个字启动协程。
+private val liftSpring = MochiSprings.bouncy<Float>(600, extraBounce = 0.12).let {
+    FloatSpringSpec(dampingRatio = it.dampingRatio, stiffness = it.stiffness)
+}
+
 internal fun wordLift(ageMs: Long, durationMs: Long): Float {
-    val span = 460f + durationMs.coerceIn(0L, 1200L) * 0.3f
-    val t = ((ageMs + 80L) / span).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
+    val elapsed = ageMs + 40L
+    if (elapsed <= 0L) return 0f
+    val span = 460L + durationMs.coerceIn(0L, 1200L) * 3 / 10
+    if (elapsed >= span * 3) return 1f
+    return liftSpring.getValueFromNanos(elapsed * 600_000_000L / span, 0f, 1f, 0f)
 }
 
 // 长音强调直接按播放时间采样，暂停、拖动和回退时无需重启动画。
@@ -143,7 +151,7 @@ internal fun LyricText(
     val colors = MaterialTheme.colorScheme
     val target = if (active) colors.primary else colors.onSurface
     val ink = animateColorAsState(target.copy(alpha = if (secondary) 0.78f else 1f), tween(180), label = "lyricInk")
-    val focus = animateFloatAsState(if (active) 1f else 0f, tween(360, easing = PlayerMotionEasing), label = "lyricLift")
+    val focus = animateFloatAsState(if (active) 1f else 0f, MochiSprings.crisp(340), visibilityThreshold = 0.001f, label = "lyricLift")
     val slices = remember(line) { if (line.words.isNullOrEmpty()) emptyList() else timedSlices(line) }
     var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
     val lifted by remember(focus) { derivedStateOf { focus.value > 0f } }
@@ -162,11 +170,11 @@ internal fun LyricText(
                 // 先栅格化一次再移动，避免每帧重绘文字时基线对齐整像素。主题色由外层统一叠加。
                 glyphs.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
                 glyphs.record { drawText(result, color = Color.White) }
-                val lift = 2.dp.toPx()
+                val lift = 2.5.dp.toPx()
                 val glow = 5.dp.toPx()
                 onDrawWithContent {
                     val now = clock.value + 100L
-                    val strength = focus.value
+                    val strength = focus.value.coerceIn(0f, 1f)
                     for (row in rows) {
                         val middle = (row.top + row.bottom) * 0.5f
                         for (i in row.words.indices) {

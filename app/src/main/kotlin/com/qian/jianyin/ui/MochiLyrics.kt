@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qian.jianyin.ui.components.CirroSprings
+import ui.feice.mochi.anim.MochiSprings
 import com.qian.jianyin.util.VibrationManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -147,7 +147,7 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                         active -> 1f
                         else -> 0.98f
                     },
-                    if (touching) CirroSprings.crisp(280) else tween(if (active) 420 else 340, easing = PlayerMotionEasing),
+                    if (touching) MochiSprings.crisp(280) else if (active) MochiSprings.bouncy(440) else MochiSprings.snappy(330),
                     visibilityThreshold = 0.0001f,
                     label = "lyricScale"
                 )

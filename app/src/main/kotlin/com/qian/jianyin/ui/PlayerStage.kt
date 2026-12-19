@@ -1,7 +1,6 @@
 package com.qian.jianyin
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,18 +25,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qian.jianyin.ui.components.CirroSprings
+import ui.feice.mochi.anim.MochiSprings
 import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.components.rememberCoverPainterCache
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.shape.MochiRoundedRectangle
-
-// 两端速度均为零，落定时加速度也为零。大幅位移走完固定时长，避免按进度阈值截断尾帧。
-internal val PlayerMotionEasing = Easing { t ->
-    val remaining = 1f - t
-    1f - remaining * remaining * remaining * (1f + 3f * t)
-}
 
 // 标题略晚于封面起步。用同一条轨迹限定歌词可见区域，切换中途反向也不会穿过文字。
 internal fun titleTravel(t: Float): Float = t * (0.6f + 0.4f * t)
@@ -91,7 +84,7 @@ internal fun PlayerStage(
             modifier = Modifier.fillMaxSize().padding(top = top + titleHeight, bottom = 4.dp)
                 .drawWithContent {
                     val edge = travel.toPx() * (1f - titleTravel(collapse.value))
-                    if (edge < size.height) clipRect(top = edge) { this@drawWithContent.drawContent() }
+                    if (edge < size.height) clipRect(top = edge.coerceAtLeast(0f)) { this@drawWithContent.drawContent() }
                 }
                 .graphicsLayer {
                     val t = collapse.value
@@ -111,7 +104,7 @@ internal fun PlayerStage(
             enter = fadeIn(tween(210)), exit = fadeOut(tween(150)),
             modifier = Modifier.size(side).graphicsLayer {
                 // 封面先让出标题的轨迹，回程时标题先下移，避免两者交叠。
-                val remaining = 1f - collapse.value
+                val remaining = 1f - collapse.value.coerceIn(0f, 1f)
                 val t = 1f - remaining * remaining
                 // 左上角作为封面的运动原点，缩小时同步减小阴影。
                 transformOrigin = TransformOrigin(0f, 0f)
@@ -127,7 +120,7 @@ internal fun PlayerStage(
             Box(Modifier.fillMaxSize()) {
                 CrossfadeCover(song.pic, placeholder, cache, modifier = Modifier.fillMaxSize())
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    .graphicsLayer { alpha = (1f - 2f * collapse.value).coerceAtLeast(0f) }) {
+                    .graphicsLayer { alpha = (1f - 2f * collapse.value).coerceIn(0f, 1f) }) {
                     if (song.isPreview) PreviewBadge()
                     else if (song.isPartOfMultiPage && song.pageCount > 1) {
                         MultiPageTaijiBadge(pageIndex = song.pageIndex, pageCount = song.pageCount)
@@ -148,7 +141,7 @@ internal fun PlayerStage(
         ) {
             Column(
                 Modifier.weight(1f).graphicsLayer {
-                    val t = collapse.value
+                    val t = collapse.value.coerceIn(0f, 1f)
                     val inset = (small + 10.dp).toPx()
                     val compact = (1f - inset / size.width.coerceAtLeast(1f)).coerceIn(0.4f, 0.73f)
                     transformOrigin = TransformOrigin(0f, 0.5f)
@@ -165,10 +158,10 @@ internal fun PlayerStage(
             Spacer(Modifier.width(12.dp))
             val favorite = vm.isCurrentSongFavorited.value
             val starScale by animateFloatAsState(
-                if (favorite) 1f else 0.88f, CirroSprings.bouncy(370), label = "favorite"
+                if (favorite) 1f else 0.88f, MochiSprings.bouncy(370), label = "favorite"
             )
             val action = Modifier.size(44.dp).clip(MochiRoundedRectangle(22.dp)).drawBehind {
-                drawCircle(colors.onSurface.copy(alpha = 0.1f * (1f - collapse.value)))
+                drawCircle(colors.onSurface.copy(alpha = 0.1f * (1f - collapse.value.coerceIn(0f, 1f))))
             }
             Box(action.clickable { vm.toggleFavoriteCurrentSong() }, contentAlignment = Alignment.Center) {
                 MochiIcon(

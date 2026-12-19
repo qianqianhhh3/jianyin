@@ -1990,14 +1990,15 @@ fun FullPlayerScreen(
         val seekPreview = remember(song.source, song.id, song.cid, lyricMode, isVisible, vm.progressBarStyle.value) {
             mutableStateOf<Long?>(null)
         }
-        // 标题、封面和底栏共用同一条缓动曲线，反向切换时从当前位置接续。
+        // 标题、封面和底栏共用同一条弹簧曲线，反向切换时从当前位置接续。
         val collapse = animateFloatAsState(
             if (lyricMode) 1f else 0f,
-            animationSpec = tween(500, easing = PlayerMotionEasing),
+            animationSpec = MochiSprings.snappy(445),
+            visibilityThreshold = 0.00008f,
             label = "playerCollapse"
         )
         val surface = MaterialTheme.colorScheme.surface
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = collapse.value }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = collapse.value.coerceIn(0f, 1f) }
             .background(Brush.verticalGradient(
                 0f to surface.copy(alpha = 0.12f),
                 0.36f to surface.copy(alpha = 0.56f),
