@@ -2021,7 +2021,7 @@ fun FullPlayerScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             PlayerStage(
-                vm, song, collapse, lyricMode, showQueue, seekPreview,
+                vm, song, collapse, lyricMode, showQueue, isVisible, seekPreview,
                 onToggle = { showLrc = !showLrc },
                 onMore = { showMoreMenu = true },
                 modifier = Modifier.weight(1f).fillMaxWidth()

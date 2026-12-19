@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -56,6 +58,7 @@ internal fun PlayerStage(
     collapse: State<Float>,
     lyrics: Boolean,
     queue: Boolean,
+    isVisible: Boolean,
     preview: State<Long?>,
     onToggle: () -> Unit,
     onMore: () -> Unit,
@@ -166,8 +169,21 @@ internal fun PlayerStage(
                     scaleY = scaleX
                 }
             ) {
-                Text(song.name, color = colors.onSurface, fontSize = 22.sp, lineHeight = 27.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 只在标题超宽时滚动。切歌从头开始，切换封面、歌词或队列时保持进度。
+                key(song.source, song.id.ifBlank { song.url }, song.cid, song.name) {
+                    Text(
+                        song.name,
+                        modifier = Modifier.basicMarquee(
+                            iterations = if (isVisible) Int.MAX_VALUE else 0,
+                            initialDelayMillis = 1200,
+                            repeatDelayMillis = 1200,
+                            spacing = MarqueeSpacing(36.dp),
+                            velocity = 32.dp
+                        ),
+                        color = colors.onSurface, fontSize = 22.sp, lineHeight = 27.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
+                    )
+                }
                 Text(song.artist, color = colors.onSurfaceVariant.copy(alpha = 0.8f),
                     fontSize = 15.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -187,7 +187,7 @@ internal fun MochiLyrics(vm: MusicViewModel, song: Song, preview: State<Long?>) 
                                 scaleY = scale
                                 transformOrigin = TransformOrigin(0f, 0.5f)
                             }
-                            .padding(horizontal = 8.dp, vertical = 13.dp)
+                            .padding(vertical = 13.dp)
                     ) {
                         LyricText(clock, line, active, size)
                         translations[index]?.let {

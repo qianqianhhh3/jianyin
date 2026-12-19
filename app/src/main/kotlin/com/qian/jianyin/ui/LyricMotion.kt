@@ -5,7 +5,6 @@ import ui.feice.mochi.anim.MochiSprings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -125,7 +124,7 @@ internal val InterludeHeight = 44.dp
 internal fun InterludeDots(clock: State<Long>, start: Long, end: Long) {
     val color = MaterialTheme.colorScheme.primary
     Canvas(
-        Modifier.width(78.dp).height(InterludeHeight).padding(start = 10.dp)
+        Modifier.width(78.dp).height(InterludeHeight)
             .graphicsLayer { translationY = -size.height }
             .semantics { contentDescription = if (start == 0L) "前奏" else "间奏" }
     ) {
