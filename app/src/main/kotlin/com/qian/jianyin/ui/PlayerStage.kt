@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 import ui.feice.mochi.anim.MochiSprings
 import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
-import com.qian.jianyin.ui.components.rememberCoverPainterCache
+import com.qian.jianyin.ui.components.rememberPlayerCover
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.shape.MochiRoundedRectangle
 
@@ -66,7 +66,7 @@ internal fun PlayerStage(
 ) {
     val colors = MaterialTheme.colorScheme
     val placeholder = rememberCoverPlaceholderPainter()
-    val cache = rememberCoverPainterCache()
+    val cover = rememberPlayerCover((vm.pendingQueueSong ?: song).pic, placeholder)
     val density = LocalDensity.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val titleHeight = maxOf(52.dp, with(density) { 48.sp.toDp() })
@@ -137,7 +137,10 @@ internal fun PlayerStage(
                 clip = true
                 shadowElevation = 8.dp.toPx() * (1f - t) * coverAlpha.value
             }) {
-                CrossfadeCover(song.pic, placeholder, cache, modifier = Modifier.fillMaxSize())
+                // 即使在淡出完成前就关闭队列，也不要沿用进队列前的过渡图层。
+                key(queue) {
+                    CrossfadeCover(cover, placeholder, modifier = Modifier.fillMaxSize())
+                }
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)
                     .graphicsLayer { alpha = (1f - 2f * collapse.value).coerceIn(0f, 1f) }) {
                     if (song.isPreview) PreviewBadge()

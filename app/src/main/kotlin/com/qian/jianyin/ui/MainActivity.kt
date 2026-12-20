@@ -1149,7 +1149,7 @@ internal fun QueuePage(vm: MusicViewModel) {
                     QueuePageRow(
                         song = song,
                         isCurrent = false,
-                        onClick = { playQueueSong(vm, song) },
+                        onClick = { vm.playQueueSong(song) },
                         onRemove = { vm.removeFromQueue(song) }
                     )
                 }
@@ -1165,7 +1165,7 @@ internal fun QueuePage(vm: MusicViewModel) {
                 QueuePageRow(
                     song = song,
                     isCurrent = index == currentIndex,
-                    onClick = { playQueueSong(vm, song) },
+                    onClick = { vm.playQueueSong(song) },
                     onRemove = { vm.removeFromQueue(song) },
                     // 只给手动排序添加位移动画，切歌时和分段标题同步更新。
                     modifier = (if (draggingKey != null) Modifier.animateItem(
@@ -1222,15 +1222,6 @@ private fun Modifier.consumePointerEvents(): Modifier = this.pointerInput(Unit) 
             val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
             event.changes.forEach { change -> change.consume() }
         }
-    }
-}
-
-/** 队列里点歌：按音源分派，网络歌曲先解析可用链接 */
-private fun playQueueSong(vm: MusicViewModel, song: Song) {
-    if (song.source == SongSource.NETEASE) {
-        vm.playNeteaseSong(song)
-    } else {
-        vm.playSong(song)
     }
 }
 

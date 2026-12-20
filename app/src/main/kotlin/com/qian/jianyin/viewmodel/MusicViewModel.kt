@@ -1683,19 +1683,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playRequestedSong(song, newQueue, vibrate = true)
     }
 
+    // 点歌时先预取封面，实际播放状态仍由 startPlaying 更新。
+    var pendingQueueSong by mutableStateOf<Song?>(null)
+        private set
+    private var playRequestId = 0L
+
+    fun playQueueSong(song: Song) {
+        playRequestedSong(song, fromQueue = true)
+    }
+
+    private fun beginPlayRequest(pending: Song? = null): Long {
+        pendingQueueSong = pending
+        return ++playRequestId
+    }
+
     private fun playRequestedSong(
         song: Song,
         newQueue: List<Song>? = null,
-        vibrate: Boolean = true
+        vibrate: Boolean = true,
+        fromQueue: Boolean = false
     ) {
+        val needsUrl = song.source == SongSource.NETEASE && !song.isLocal && !song.isBiliVideo
+        val requestId = beginPlayRequest(song.takeIf { fromQueue && needsUrl })
         if (vibrate) {
             VibrationManager.mediumTap(getApplication())
         }
         // 所有入口统一走解析链路：网易云歌曲先查缓存/官方，再按 Meting → CHKSZ → UNM 降级
-        if (song.source == SongSource.NETEASE && !song.isLocal && !song.isBiliVideo) {
+        if (needsUrl) {
             viewModelScope.launch {
                 try {
                     val songWithUrl = fetchNeteaseSongUrl(song)
+                    if (requestId != playRequestId) return@launch
                     if (songWithUrl.url.isBlank()) {
                         Log.e("MusicVM", "获取网易云歌曲URL失败，歌曲: ${song.name}")
                         toastMessage.value = "无法获取播放链接，请先登录网易云"
@@ -1703,8 +1721,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     playResolvedSong(songWithUrl, newQueue)
                 } catch (e: Exception) {
+                    if (requestId != playRequestId) return@launch
                     Log.e("MusicVM", "播放网易云歌曲失败", e)
                     toastMessage.value = "播放失败: ${e.message}"
+                } finally {
+                    if (requestId == playRequestId) pendingQueueSong = null
                 }
             }
             return
@@ -2301,6 +2322,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun nextSong() {
+        val requestId = beginPlayRequest()
         // 捕获 playQueue 快照，防止并发修改导致 IndexOutOfBoundsException
         val queue = playQueue.toList()
         if (queue.isEmpty()) {
@@ -2365,7 +2387,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val songWithUrl = fetchNeteaseSongUrl(nextSong)
                 // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
                 val target = currentQueueIndex.intValue
-                if (playQueue.getOrNull(target) != nextSong) return@launch
+                if (requestId != playRequestId || playQueue.getOrNull(target) != nextSong) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "nextSong: 获取网易云歌曲URL失败，歌曲: ${nextSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
@@ -2374,7 +2396,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // 更新队列中的歌曲URL
                 playQueue[target] = songWithUrl
                 applyFadeOut {
-                    if (playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                    if (requestId == playRequestId && playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
                         startPlaying(songWithUrl, playQueue)
                     }
                 }
@@ -2382,7 +2404,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             applyFadeOut {
-                startPlaying(nextSong, playQueue)
+                if (requestId == playRequestId) startPlaying(nextSong, playQueue)
             }
             Log.d("MusicVM", "下一首: ${nextSong.name}, 索引: $currentQueueIndex")
         }
@@ -2479,6 +2501,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun previousSong() {
+        val requestId = beginPlayRequest()
         // 捕获 playQueue 快照，防止并发修改导致 IndexOutOfBoundsException
         val queue = playQueue.toList()
         if (queue.isEmpty()) {
@@ -2535,7 +2558,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val songWithUrl = fetchNeteaseSongUrl(prevSong)
                 // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
                 val target = currentQueueIndex.intValue
-                if (playQueue.getOrNull(target) != prevSong) return@launch
+                if (requestId != playRequestId || playQueue.getOrNull(target) != prevSong) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "previousSong: 获取网易云歌曲URL失败，歌曲: ${prevSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
@@ -2544,7 +2567,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // 更新队列中的歌曲URL
                 playQueue[target] = songWithUrl
                 applyFadeOut {
-                    if (playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                    if (requestId == playRequestId && playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
                         startPlaying(songWithUrl, playQueue)
                     }
                 }
@@ -2552,7 +2575,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             applyFadeOut {
-                startPlaying(prevSong, playQueue)
+                if (requestId == playRequestId) startPlaying(prevSong, playQueue)
             }
             Log.d("MusicVM", "上一首: ${prevSong.name}, 索引: $currentQueueIndex")
         }

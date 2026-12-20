@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -34,67 +35,30 @@ import kotlinx.coroutines.CancellationException
 
 private const val CoverCrossfadeMs = 300
 
-/**
- * 播放器内共享的已解码封面。
- *
- * 封面和歌词共用同一个 [CrossfadeCover]，打开队列时封面会离开组合。
- * 把已经加载成功的 Painter 留在播放器作用域里，新实例首帧就能直接画出来，不会闪纯色占位。
- * 只在主线程读写，按最近使用保留少量条目。
- */
-internal class CoverPainterCache {
+// 只按图片地址复用，不能把最近一次命中的其他歌曲封面作为占位。
+private class CoverPainterCache {
     private val painters = object : LinkedHashMap<String, Painter>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Painter>?): Boolean =
             size > 8
     }
 
-    var lastPainter: Painter? = null
-        private set
+    operator fun get(url: String): Painter? = painters[url]
 
-    fun get(url: String): Painter? = painters[url]
-
-    fun put(url: String, painter: Painter) {
+    operator fun set(url: String, painter: Painter) {
         painters[url] = painter
-        lastPainter = painter
     }
 }
 
+// 请求跟随播放器而非封面图层。队列打开期间也能解码，切换地址时立即隔离旧请求的状态。
 @Composable
-internal fun rememberCoverPainterCache(): CoverPainterCache = remember { CoverPainterCache() }
-
-/**
- * 封面加载完成后再换图，避免 Coil 的 crossfade 在新图解码期间先露出占位。
- *
- * 思路和 Cirro 的 PlayerCoverCrossfade 一致：current 只在新图真正成功后才更新；
- * 旧图先留在 visible 列表里，随后两张图在 Offscreen 图层中用 BlendMode.Plus 互补淡入。
- */
-@Composable
-internal fun CrossfadeCover(
-    url: String,
-    placeholder: Painter,
-    cache: CoverPainterCache? = null,
-    modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
-) {
+internal fun rememberPlayerCover(url: String, placeholder: Painter): Painter? {
     val context = LocalContext.current
     val imageLoader = context.imageLoader
-    var loadedUrl by remember { mutableStateOf<String?>(null) }
-    var loaded by remember {
-        mutableStateOf(cache?.get(url) ?: cache?.lastPainter ?: placeholder)
-    }
-
-    LaunchedEffect(url, imageLoader, cache) {
-        if (loadedUrl == url) return@LaunchedEffect
-        cache?.get(url)?.let { cached ->
-            loaded = cached
-            loadedUrl = url
-            return@LaunchedEffect
-        }
-        if (url.isBlank()) {
-            loaded = cache?.lastPainter ?: placeholder
-            loadedUrl = url
-            return@LaunchedEffect
-        }
-
+    val cache = remember(imageLoader) { CoverPainterCache() }
+    if (url.isBlank()) return placeholder
+    var loaded by remember(url, cache) { mutableStateOf(cache[url]) }
+    LaunchedEffect(url, cache) {
+        if (loaded != null) return@LaunchedEffect
         val result = try {
             imageLoader.execute(ImageRequest.Builder(context).data(url).build())
         } catch (cancelled: CancellationException) {
@@ -102,15 +66,24 @@ internal fun CrossfadeCover(
         } catch (_: Exception) {
             null
         }
-        if (result is SuccessResult && loadedUrl != url) {
-            val painter = result.drawable.toCoverPainter()
-            cache?.put(url, painter)
-            loaded = painter
-            loadedUrl = url
-        }
+        loaded = if (result is SuccessResult) {
+            result.drawable.toCoverPainter().also { cache[url] = it }
+        } else placeholder
     }
+    return loaded
+}
 
-    val transition = updateTransition(loaded, label = "CoverCrossfade")
+@Composable
+internal fun CrossfadeCover(
+    painter: Painter?,
+    placeholder: Painter,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    // 仅在连续可见的封面页切歌时保留旧图，等新图解码后交叉淡入。
+    var previous by remember { mutableStateOf<Painter?>(null) }
+    if (painter != null) SideEffect { previous = painter }
+    val transition = updateTransition(painter ?: previous ?: placeholder, label = "CoverCrossfade")
     CrossfadeContent(transition, contentScale, modifier.fillMaxSize())
 }
 
