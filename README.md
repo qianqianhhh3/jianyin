@@ -6,7 +6,7 @@
 
 **一个现代化的多平台音乐播放器**
 
-[![Version](https://img.shields.io/badge/版本-6.3.0-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
+[![Version](https://img.shields.io/badge/版本-6.3.1-d4a017.svg?style=flat-square)](https://github.com/qianqianhhh3/jianyin/releases)
 [![Android API](https://img.shields.io/badge/API-30%2B-brightgreen.svg?style=flat-square)](https://android-arsenal.com/api?level=30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/License-GPL%203.0-blue.svg?style=flat-square)](LICENSE)
