@@ -41,6 +41,12 @@
         }
     }
 
+    // 压缩通用 APK 中的 DEX 和原生库，保留两种 ARM 架构。安装时系统会解压原生库。
+    packaging {
+        dex.useLegacyPackaging = true
+        jniLibs.useLegacyPackaging = true
+    }
+
     buildFeatures {
         compose true
         buildConfig true
