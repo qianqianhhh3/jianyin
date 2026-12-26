@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +42,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
@@ -68,10 +66,8 @@ import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.list.LocalMochiListItemSpacing
 import ui.feice.mochi.list.MochiListColors
 import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSectionHeader
-import ui.feice.mochi.list.MochiSelectableRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rememberMochiListEditState
 import ui.feice.mochi.list.rows
@@ -393,40 +389,25 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
                                 } else {
                                     defaultRowColors
                                 }
-                                if (edit.editing) {
-                                    // 多选态和歌单页一样：行首是勾选圈，点行就是勾 / 取消
-                                    MochiSelectableRow(
-                                        state = edit,
-                                        key = index,
-                                        title = song.name,
-                                        subtitle = song.artist.takeIf { it.isNotBlank() },
-                                        leadingStyle = MochiListLeadingStyle.Tile,
-                                        leadingSize = SearchCoverSize,
-                                        leading = { SearchRowCover(song = song, playing = playing) },
-                                        colors = rowColors
-                                    )
-                                } else {
-                                    MochiListRow(
-                                        title = song.name,
-                                        subtitle = song.artist.takeIf { it.isNotBlank() },
-                                        value = song.source.labelText(),
-                                        leadingStyle = MochiListLeadingStyle.Tile,
-                                        leadingSize = SearchCoverSize,
-                                        leading = { SearchRowCover(song = song, playing = playing) },
-                                        colors = rowColors,
-                                        onClick = {
-                                            if (song.source == SongSource.NETEASE) {
-                                                vm.playNeteaseSong(song, results.toList())
-                                            } else {
-                                                vm.playSong(song, results.toList())
-                                            }
-                                        },
-                                        // 长按进多选：整行都能按（和歌单页同一个手势）
-                                        modifier = Modifier.pointerInput(index) {
-                                            detectTapGestures(onLongPress = { enterSelection(index) })
+                                // 多选态由 MarqueeSongRow 自己切换勾选，点按不会误播放。
+                                MarqueeSongRow(
+                                    title = song.name,
+                                    subtitle = song.artist.takeIf { it.isNotBlank() },
+                                    value = song.source.labelText().takeIf { !edit.editing },
+                                    leading = { SearchRowCover(song = song, playing = playing) },
+                                    leadingSize = SearchCoverSize,
+                                    colors = rowColors,
+                                    onClick = {
+                                        if (song.source == SongSource.NETEASE) {
+                                            vm.playNeteaseSong(song, results.toList())
+                                        } else {
+                                            vm.playSong(song, results.toList())
                                         }
-                                    )
-                                }
+                                    },
+                                    onLongClick = { enterSelection(index) },
+                                    selection = edit,
+                                    selectionKey = index
+                                )
                             }
                         }
                     }

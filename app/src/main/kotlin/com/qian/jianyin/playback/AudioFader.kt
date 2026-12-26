@@ -132,7 +132,8 @@ class AudioFader(
     fun setDucked(value: Boolean, animateMs: Long = 250L) {
         if (ducked == value) return
         ducked = value
-        fadeTo(targetGain(), animateMs, FadeCurve.Smooth)
+        // 只调音量，不丢正在等待的切歌 / 暂停收尾动作；否则一次 duck 会把下一首的启动回调吞掉
+        fadeTo(targetGain(), animateMs, FadeCurve.Smooth, preservePendingCompletion = true)
     }
 
     /** 淡入到基准音量。 */
@@ -160,6 +161,7 @@ class AudioFader(
         durationMs: Long,
         curve: FadeCurve = FadeCurve.EqualPower,
         onComplete: (() -> Unit)? = null,
+        preservePendingCompletion: Boolean = false,
     ) {
         val dest = targetGain.coerceIn(0f, 1f)
         // 同向渐变已经在跑：不重置时长，但把结束回调换成最新的意图
@@ -169,20 +171,22 @@ class AudioFader(
             return
         }
 
+        // duck 只改目标音量：取消旧包络时把挂起的收尾回调接过来，等新包络到目标后再执行
+        val carriedCompletion = if (preservePendingCompletion) pendingCompletion else null
         cancelEnvelope()
 
         val start = gain.coerceIn(0f, 1f)
         if (durationMs <= 0L || abs(start - dest) < 1e-4f) {
             gain = dest
             setGain(dest)
-            onComplete?.invoke()
+            (onComplete ?: carriedCompletion)?.invoke()
             return
         }
 
         val token = ++envelopeToken
         fading = true
         activeTarget = dest
-        pendingCompletion = onComplete
+        pendingCompletion = onComplete ?: carriedCompletion
         job = scope.launch {
             try {
                 val began = SystemClock.elapsedRealtime()

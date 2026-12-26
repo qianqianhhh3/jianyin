@@ -10,6 +10,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
@@ -96,6 +97,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -140,6 +142,7 @@ import com.qian.jianyin.PlaylistDataStore
 import com.qian.jianyin.PlaylistQueueItem
 import com.qian.jianyin.PlaylistSyncManager
 import com.qian.jianyin.ProgressBarStyle
+import com.qian.jianyin.playback.WaveformStore
 import com.qian.jianyin.SongSource
 import com.qian.jianyin.UserSyncedPlaylist
 import com.qian.jianyin.VersionChecker
@@ -453,6 +456,7 @@ class MainActivity : ComponentActivity() {
             DownloadSettingsStore.initFadeCurve(context)
             DownloadSettingsStore.initThemeSource(context)
             DownloadSettingsStore.initSeedColor(context)
+            DownloadSettingsStore.initUiFontScale(context)
             DownloadSettingsStore.initVibrationEnabled(context)
             val onboardingManager = remember { OnboardingManager(context) }
             val isFirstLaunch = remember { mutableStateOf(onboardingManager.isFirstLaunch()) }
@@ -882,6 +886,29 @@ private fun MusicSlider(vm: MusicViewModel, preview: MutableState<Long?>?) {
         onDispose { vm.detachPositionConsumer() }
     }
 
+    val currentSong = vm.currentSong.value
+    val appContext = LocalContext.current.applicationContext
+    val waveform by WaveformStore.state.collectAsState()
+    val waveformKey = currentSong?.let { WaveformStore.stableKey(it) }
+    val progressBarStyle = vm.progressBarStyle.value
+
+    LaunchedEffect(waveformKey) {
+        if (waveformKey != null) {
+            WaveformStore.bindSong(
+                waveformKey,
+                vm.currentPosition.longValue,
+                vm.totalDuration.longValue
+            )
+        }
+    }
+    // 真实波形只在 AUDIO 样式展示时准备：本地/已缓存文件离线解码整曲，
+    // 在线流由播放器音频管线边播边采。
+    LaunchedEffect(waveformKey, progressBarStyle) {
+        if (currentSong != null && progressBarStyle == ProgressBarStyle.AUDIO) {
+            WaveformStore.requestFullWaveform(appContext, currentSong)
+        }
+    }
+
     val pos = (preview?.value ?: vm.currentPosition.longValue).toFloat()
     // 歌词页拖动时只预览，松手再让播放器跳转，避免网络歌曲反复缓冲。
     fun change(value: Float) {
@@ -895,7 +922,8 @@ private fun MusicSlider(vm: MusicViewModel, preview: MutableState<Long?>?) {
     val colorScheme = MaterialTheme.colorScheme
     val primaryColor = colorScheme.primary
     val progress = (pos / total).coerceIn(0f, 1f)
-    
+    var scrubbing by remember { mutableStateOf(false) }
+
     val trackInput = Modifier
         .pointerInput(total, preview) {
             detectTapGestures { offset ->
@@ -904,14 +932,21 @@ private fun MusicSlider(vm: MusicViewModel, preview: MutableState<Long?>?) {
         }
         .pointerInput(total, preview) {
             detectDragGestures(
-                onDragEnd = ::commit,
-                onDragCancel = { preview?.value = null }
+                onDragStart = { scrubbing = true },
+                onDragEnd = {
+                    scrubbing = false
+                    commit()
+                },
+                onDragCancel = {
+                    scrubbing = false
+                    preview?.value = null
+                }
             ) { event, _ ->
                 change((event.position.x / size.width).coerceIn(0f, 1f) * total)
             }
         }
 
-    when (vm.progressBarStyle.value) {
+    when (progressBarStyle) {
         ProgressBarStyle.DEFAULT -> {
             // 默认样式
             Slider(
@@ -947,35 +982,98 @@ private fun MusicSlider(vm: MusicViewModel, preview: MutableState<Long?>?) {
             WavyProgressSlider(vm.isPlaying.value && preview?.value == null, progress, trackInput)
         }
         ProgressBarStyle.AUDIO -> {
-            // 音频波形图样式 - 固定波形高度
-            Box(modifier = Modifier.fillMaxWidth().height(24.dp)) {
-                // 生成固定的波形高度数组
-                val waveHeights = remember {
-                    List(31) { (4 + (Math.random() * 16)).dp }
-                }
-                
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    for (i in 0..30) {
-                        val barHeight = if (i / 30f < progress) {
-                            // 使用固定的波形高度
-                            waveHeights[i]
-                        } else {
-                            4.dp
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(2.dp)
-                                .height(barHeight)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(if (i / 30f < progress) primaryColor else primaryColor.copy(alpha = 0.3f))
-                                .align(Alignment.CenterVertically)
-                        )
-                    }
-                }
-                Box(Modifier.fillMaxSize().then(trackInput))
+            // 音频波形图样式：真实 PCM 波形，未知的时间段先留基线
+            val bars = waveform.bars.takeIf { waveform.key == waveformKey }
+            AudioWaveformBars(progress, vm.isPlaying.value && !scrubbing, bars, primaryColor, trackInput)
+        }
+    }
+}
+
+/** 真实波形进度条：保持原来的 31 根 / 2dp / 24dp 规格，扫光仿歌词羽化，柱子升高时用动画过渡。 */
+@Composable
+private fun AudioWaveformBars(
+    progress: Float,
+    playing: Boolean,
+    bars: FloatArray?,
+    activeColor: Color,
+    trackInput: Modifier
+) {
+    val smoothProgress = rememberSmoothedProgress(progress, playing)
+    val trackColor = activeColor.copy(alpha = 0.3f)
+    val barCount = bars?.size ?: 31
+    val activeCount by remember(barCount) {
+        derivedStateOf {
+            if (smoothProgress.value <= 0f) {
+                0
+            } else {
+                kotlin.math.ceil(smoothProgress.value * barCount).toInt().coerceIn(0, barCount)
             }
         }
     }
+    // 每根柱子从 4dp 升到真实高度时走 220ms 缓动，避免“到了那一条突然变高”
+    val animatedAmplitudes = List(barCount) { i ->
+        val amplitude = bars?.getOrNull(i)
+        val target = if (i < activeCount && amplitude != null && amplitude >= 0f) amplitude else 0f
+        animateFloatAsState(
+            targetValue = target,
+            animationSpec = tween(durationMillis = 330, easing = FastOutSlowInEasing),
+            label = "waveBarAmplitude$i"
+        )
+    }
+
+    Canvas(modifier = Modifier.fillMaxWidth().height(24.dp).then(trackInput)) {
+        val barWidth = 2.dp.toPx()
+        val gap = ((size.width - barWidth * barCount) / (barCount + 1)).coerceAtLeast(0f)
+        val minHeight = 4.dp.toPx()
+        val maxHeight = 20.dp.toPx()
+        val midY = size.height / 2f
+        // 歌词式扫光：在播放头前后各半个羽化宽度内做颜色线性过渡，没有硬切边
+        val feather = 18.dp.toPx()
+        val headX = smoothProgress.value.coerceIn(0f, 1f) * size.width
+
+        for (i in 0 until barCount) {
+            val left = gap + i * (barWidth + gap)
+            val centerX = left + barWidth / 2f
+            val blend = ((headX - centerX) / feather + 0.5f).coerceIn(0f, 1f)
+            val color = lerp(trackColor, activeColor, blend)
+            val amplitude = animatedAmplitudes[i].value.coerceIn(0f, 1f)
+            val barHeight = minHeight + (maxHeight - minHeight) * amplitude
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, midY - barHeight / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+/**
+ * 播放位置快照每 250ms 来一次，这里把相邻两次之间的进度线性补满，
+ * 让扫光连续移动而不是每来一个快照才跳一格。
+ * 拖动时传进来的 playing 是 false，直接落位；播放时的 seek 仍用 260ms 扫过去。
+ */
+@Composable
+private fun rememberSmoothedProgress(target: Float, playing: Boolean): State<Float> {
+    val smooth = remember { mutableFloatStateOf(target) }
+
+    LaunchedEffect(target, playing) {
+        val from = smooth.floatValue
+        if (!playing) {
+            smooth.floatValue = target
+            return@LaunchedEffect
+        }
+
+        val start = withFrameNanos { it }
+        while (true) {
+            val current = withFrameNanos { it }
+            val t = ((current - start) / 390_000_000f).coerceIn(0f, 1f)
+            smooth.floatValue = from + (target - from) * t
+            if (t >= 1f) break
+        }
+    }
+
+    return smooth
 }
 
 /**
@@ -1106,6 +1204,17 @@ internal fun QueuePage(vm: MusicViewModel) {
         dragOffset = 0f
     }
 
+    // 松手后让其他行的位移动画自然收尾，别在 drag 状态撤掉的一瞬间跳回原位
+    var reorderAnimating by remember { mutableStateOf(false) }
+    LaunchedEffect(draggingKey) {
+        if (draggingKey != null) {
+            reorderAnimating = true
+        } else if (reorderAnimating) {
+            kotlinx.coroutines.delay(300L)
+            reorderAnimating = false
+        }
+    }
+
     // 切歌时把当前曲带回视野；拖动排序过程中不跟着跳
     LaunchedEffect(keys.getOrNull(currentIndex)) {
         if (draggingKey == null && currentIndex >= 0 && queue.isNotEmpty()) {
@@ -1161,8 +1270,9 @@ internal fun QueuePage(vm: MusicViewModel) {
                     isCurrent = index == currentIndex,
                     onClick = { vm.playQueueSong(song) },
                     onRemove = { vm.removeFromQueue(song) },
-                    // 只给手动排序添加位移动画，切歌时和分段标题同步更新。
-                    modifier = (if (draggingKey != null) Modifier.animateItem(
+                    // 只给其他行加位移动画；被拖的行自己已经用 dragOffsetY 跟手，
+                    // 再叠加 animateItem 的位移动画会双倍补偿，拖动时就会来回闪。
+                    modifier = (if (reorderAnimating && !isDragging) Modifier.animateItem(
                         fadeInSpec = null, fadeOutSpec = null
                     ) else Modifier).zIndex(if (isDragging) 1f else 0f),
                     isDragging = isDragging,
@@ -1316,18 +1426,20 @@ private fun QueuePageRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.name,
+                modifier = Modifier.continuousMarquee(),
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
             Text(
                 text = song.artist,
+                modifier = Modifier.continuousMarquee(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 fontSize = 12.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
         }
         CompactIconButton(size = 34.dp, onClick = onRemove) {
@@ -1439,6 +1551,8 @@ private fun WavyProgressSlider(isPlaying: Boolean, progress: Float, trackInput: 
     val activeColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
     val headColor = MaterialTheme.colorScheme.primary
+    // 与音频柱样式共用同一套 390ms 补间，让波浪头的推进也不再每 250ms 跳一格
+    val smoothProgress = rememberSmoothedProgress(progress, isPlaying)
 
     // 波浪相位只在绘制阶段读写，避免每帧重组
     val phase = remember { mutableFloatStateOf(0f) }
@@ -1473,7 +1587,7 @@ private fun WavyProgressSlider(isPlaying: Boolean, progress: Float, trackInput: 
         val cap = stroke / 2f
         val left = cap
         val right = (size.width - cap).coerceAtLeast(left)
-        val head = left + progress * (right - left)
+        val head = left + smoothProgress.value.coerceIn(0f, 1f) * (right - left)
         val midY = size.height / 2f
         val amplitude = 4.5.dp.toPx() * amplitudeScale
         val wavelength = 40.dp.toPx()

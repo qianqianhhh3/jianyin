@@ -1,8 +1,10 @@
 package com.qian.jianyin
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -16,9 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.qian.jianyin.ui.DarkModeSelector
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
@@ -28,6 +33,7 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -43,6 +49,7 @@ internal data class SettingsState(
     val resolverStatus: String,
     val darkMode: Int,
     val theme: String,
+    val uiFontScale: String,
     val lyricFontSize: String,
     val gradientBrightness: String,
     val keepScreenOn: Boolean,
@@ -63,6 +70,7 @@ internal class SettingsActions(
     val onBiliLogout: () -> Unit,
     val onBackup: () -> Unit,
     val onLyricFontSize: () -> Unit,
+    val onUiFontSize: () -> Unit,
     val onGradientBrightness: () -> Unit,
     val onKeepScreenOnToggle: (Boolean) -> Unit,
     val onPlayButtonRotateToggle: (Boolean) -> Unit,
@@ -265,6 +273,14 @@ private fun SettingsRootPage(
                         )
                     )
                     MochiListRow(
+                        title = "界面字体大小",
+                        subtitle = "设置、歌单与按钮文字；全屏歌词单独控制",
+                        value = state.uiFontScale,
+                        chevron = true,
+                        onClick = actions.onUiFontSize,
+                        leading = { MochiIcon("a-large-small", style = MochiIconStyle.Filled) }
+                    )
+                    MochiListRow(
                         title = "主题色",
                         value = state.theme,
                         chevron = true,
@@ -416,6 +432,48 @@ private fun SettingsPlayerPage(
             }
 
             item(key = "tail") { Spacer(Modifier.height(160.dp)) }
+        }
+    }
+}
+
+
+/** 界面字体预览：本身跟着全局缩放走，恢复按钮留在预览卡片下方。 */
+@Composable
+internal fun UiFontSizePreview(reset: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    MochiTheme.colorScheme.primary.copy(alpha = 0.07f),
+                    MochiRoundedRectangle(18.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "设置",
+                style = MochiTheme.textStyles.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MochiTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "歌单、设置与按钮文字会随这个字号一起缩放。",
+                style = MochiTheme.textStyles.body,
+                color = MochiTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "全屏播放器歌词由全屏播放器设置单独控制。",
+                style = MochiTheme.textStyles.footnote,
+                color = MochiTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        MochiButton(
+            onClick = reset,
+            style = MochiButtonStyle.Text,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        ) {
+            Text("恢复默认 · 100%")
         }
     }
 }

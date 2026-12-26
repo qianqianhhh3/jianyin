@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -13,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -44,7 +42,6 @@ import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiSelectableRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rememberMochiListEditState
 import ui.feice.mochi.list.rows
@@ -384,36 +381,20 @@ internal fun PlaylistDetailPage(
                             } else {
                                 defaultRowColors
                             }
-                            if (isSelectionMode) {
-                                MochiSelectableRow(
-                                    state = editState,
-                                    key = originalIndex,
-                                    title = song.name,
-                                    subtitle = subtitle.takeIf { it.isNotBlank() },
-                                    leadingStyle = MochiListLeadingStyle.Tile,
-                                    leadingSize = 44.dp,
-                                    leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
-                                    colors = rowColors,
-                                    onClick = { onSongClick(song, originalIndex) }
-                                )
-                            } else {
-                                MochiListRow(
-                                    title = song.name,
-                                    subtitle = subtitle.takeIf { it.isNotBlank() },
-                                    leadingStyle = MochiListLeadingStyle.Tile,
-                                    leadingSize = 44.dp,
-                                    leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
-                                    colors = rowColors,
-                                    onClick = { onSongClick(song, originalIndex) },
-                                    // 长按进多选：整行都能按
-                                    modifier = Modifier.pointerInput(originalIndex) {
-                                        detectTapGestures(onLongPress = { onSongLongClick(originalIndex) })
-                                    },
-                                    trailing = if (isPlaying) {
-                                        { PlayingBars(color = rowColors.accent) }
-                                    } else null
-                                )
-                            }
+                            MarqueeSongRow(
+                                title = song.name,
+                                subtitle = subtitle.takeIf { it.isNotBlank() },
+                                leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
+                                leadingSize = 44.dp,
+                                colors = rowColors,
+                                onClick = { onSongClick(song, originalIndex) },
+                                onLongClick = { onSongLongClick(originalIndex) },
+                                selection = editState,
+                                selectionKey = originalIndex,
+                                trailing = if (isPlaying && !isSelectionMode) {
+                                    { PlayingBars(color = rowColors.accent) }
+                                } else null
+                            )
                         }
                     }
                 }

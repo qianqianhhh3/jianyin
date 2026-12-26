@@ -20,6 +20,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,6 +49,7 @@ import com.qian.jianyin.playback.AudioPlaybackService
 import com.qian.jianyin.playback.AudioFader
 import com.qian.jianyin.playback.BluetoothDisconnectReceiver
 import com.qian.jianyin.playback.FadeCurve
+import com.qian.jianyin.playback.WaveformStore
 import com.qian.jianyin.resolver.ThirdPartyPlaybackResolver
 import com.qian.jianyin.ui.ThemeColorUtil
 import com.qian.jianyin.DownloadSettingsStore
@@ -67,6 +69,9 @@ private const val POSITION_TICK_FOREGROUND_MS = 250L
 
 /** 纯后台时的周期：只用来推进歌词行和桌面歌词。 */
 private const val POSITION_TICK_BACKGROUND_MS = 1000L
+
+/** 连续失败时最多自动跳过的次数，超过后停下来等用户处理。 */
+private const val MAX_CONSECUTIVE_FAILURE_SKIPS = 5
 
 /** 搜索范围：只搜网易云、只搜 bilibili，或者两边聚合 */
 enum class SearchScope { NETEASE, BILI, ALL }
@@ -232,8 +237,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 Log.d("MusicVM", "音频焦点获取: 重新获得焦点")
                 // 只改基准状态，由包络平滑恢复，不直接写 player.volume
                 audioFader.setDucked(false)
-                // 只有在非用户主动暂停的情况下才自动恢复播放
-                if (!player.isPlaying && currentSong.value != null && !userPaused) {
+                val resumeAfterFocusLoss = pausedByFocusLoss && !userPaused && currentSong.value != null
+                pausedByFocusLoss = false
+                if (resumeAfterFocusLoss) {
+                    if (player.isPlaying) {
+                        // 淡出还没走完就恢复焦点：把挂起的 pause 回调取消掉，直接拉回音量
+                        isPlaying.value = true
+                        mediaSessionManager.updatePlaybackState(true, player.currentPosition)
+                        AudioPlaybackService.acquireWakeLock(getApplication())
+                        AudioPlaybackService.notifyPlayState(true)
+                        resumeFadeIn()
+                    } else {
+                        play()
+                    }
+                } else if (!player.isPlaying && currentSong.value != null && !userPaused) {
                     player.play()
                     isPlaying.value = true
                     applyFadeIn()
@@ -241,7 +258,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Log.d("MusicVM", "音频焦点丢失: 永久失去焦点")
-                userPaused = false
+                pausedByFocusLoss = !userPaused
                 isPlaying.value = false
                 applyFadeOut {
                     player.pause()
@@ -250,7 +267,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.d("MusicVM", "音频焦点丢失: 暂时失去焦点")
-                userPaused = false
+                pausedByFocusLoss = !userPaused
                 isPlaying.value = false
                 applyFadeOut {
                     player.pause()
@@ -290,7 +307,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             override fun onIsPlayingChanged(isPlayingNow: Boolean) {
                 isPlaying.value = isPlayingNow
                 if (isPlayingNow) {
+                    consecutiveFailureSkips = 0
+                    pausedByFocusLoss = false
                     totalDuration.longValue = player.duration
+                    WaveformStore.onDurationChanged(player.duration)
                     startProgressUpdater()
 
                     // 真正出声之后才起淡入：解码慢的时候不会白白浪费渐变，
@@ -325,6 +345,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
+                WaveformStore.onPositionDiscontinuity(newPosition.positionMs)
                 // 更新媒体会话的播放位置
                 mediaSessionManager.updatePlaybackState(
                     isPlaying = player.isPlaying,
@@ -340,6 +361,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val duration = player.duration
                     if (duration > 0 && currentSong.value != null) {
                         totalDuration.longValue = duration
+                        WaveformStore.onDurationChanged(duration)
 
                         currentSong.value?.let { song ->
                             val context = getApplication<Application>()
@@ -359,36 +381,49 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.e("MusicVM", "播放错误: ${error.errorCodeName}")
-                val song = currentSong.value
-                if (song != null && song.source == SongSource.NETEASE) {
+                val failedRequestId = playRequestId
+                val errorCode = error.errorCodeName
+                val failedSong = currentSong.value
+                Log.e(
+                    "MusicVM",
+                    "播放错误: $errorCode, 歌曲=${failedSong?.name}, url=${failedSong?.url}",
+                    error
+                )
+                if (failedSong != null && failedSong.source == SongSource.NETEASE) {
                     viewModelScope.launch {
                         val qualityLevel = DownloadSettingsStore.getPlayQuality(getApplication())
-                        val resolved = thirdPartyPlaybackResolver.resolve(song, qualityLevel)
+                        val resolved = runCatching {
+                            thirdPartyPlaybackResolver.resolve(failedSong, qualityLevel)
+                        }.onFailure {
+                            Log.e("MusicVM", "播放失败恢复解析异常: ${failedSong.name}", it)
+                        }.getOrNull()
                         val current = currentSong.value
-                        if (current == null || !isSameSong(current, song) || current.url != song.url) {
-                            Log.d("MusicVM", "播放失败恢复已过期，当前歌曲已切换: ${song.name}")
+                        if (failedRequestId != playRequestId || current == null ||
+                            !isSameSong(current, failedSong) || current.url != failedSong.url
+                        ) {
+                            Log.d("MusicVM", "播放失败恢复已过期，当前歌曲已切换: ${failedSong.name}")
                             return@launch
                         }
-                        if (resolved != null && resolved.url != song.url) {
+                        if (resolved != null && resolved.url != failedSong.url) {
                             Log.d(
                                 "MusicVM",
-                                "播放失败，第三方音源 ${resolved.sourceLabel} 获取成功，重新播放: ${song.name}"
+                                "播放失败，第三方音源 ${resolved.sourceLabel} 获取成功，重新播放: ${failedSong.name}"
                             )
                             if (resolvedUrlQualities.size > 256) resolvedUrlQualities.clear()
                             resolvedUrlQualities[resolved.url] = resolved.sourceQuality.ifBlank { "unknown" }
-                            val updatedSong = song.copy(url = resolved.url, isPreview = false)
+                            val updatedSong = failedSong.copy(url = resolved.url, isPreview = false)
                             playResolvedSong(
                                 updatedSong,
                                 allowNetworkReResolve = false,
                                 recordPlayStats = false
                             )
-                        } else if (resolved == null) {
-                            Log.e("MusicVM", "播放失败，第三方音源未获取到可用地址: ${song.name}")
                         } else {
-                            Log.e("MusicVM", "播放失败，第三方音源返回相同地址，停止重试: ${song.name}")
+                            Log.e("MusicVM", "播放失败，没有可用的新地址: ${failedSong.name}")
+                            scheduleFailureAdvance(failedRequestId, "onPlayerError $errorCode")
                         }
                     }
+                } else {
+                    scheduleFailureAdvance(failedRequestId, "onPlayerError $errorCode")
                 }
             }
         })
@@ -733,16 +768,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         mediaSessionManager.controlCallback = object : MediaSessionManager.MediaControlCallback {
             override fun onPlay() {
                 Log.d("MusicVM", "从通知栏收到播放命令")
-                if (!player.isPlaying) {
-                    togglePlay()
-                }
+                play()
             }
             
             override fun onPause() {
                 Log.d("MusicVM", "从通知栏收到暂停命令")
-                if (player.isPlaying) {
-                    togglePlay()
-                }
+                pause()
             }
             
             override fun onNext() {
@@ -1687,6 +1718,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     var pendingQueueSong by mutableStateOf<Song?>(null)
         private set
     private var playRequestId = 0L
+    private var consecutiveFailureSkips = 0
+    private var pausedByFocusLoss = false
 
     fun playQueueSong(song: Song) {
         playRequestedSong(song, fromQueue = true)
@@ -1697,12 +1730,49 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return ++playRequestId
     }
 
+    /** 当前播放请求仍然是这次请求，且当前歌曲没有切走。 */
+    private fun isPlayRequestActive(requestId: Long, song: Song): Boolean {
+        if (requestId != playRequestId) return false
+        val current = currentSong.value ?: return false
+        return isSameSong(current, song)
+    }
+
+    /**
+     * 播放失败后的统一兜底：只对仍然有效的请求生效，连续失败次数达到上限后停下，
+     * 防止整个队列都拿不到地址时无限自动切歌。
+     */
+    private fun scheduleFailureAdvance(requestId: Long, reason: String) {
+        viewModelScope.launch {
+            if (requestId != playRequestId) {
+                Log.d("MusicVM", "忽略过期失败回调: $reason")
+                return@launch
+            }
+            consecutiveFailureSkips += 1
+            if (consecutiveFailureSkips > MAX_CONSECUTIVE_FAILURE_SKIPS) {
+                Log.e(
+                    "MusicVM",
+                    "连续播放失败 ${consecutiveFailureSkips} 次，停止自动跳过: $reason"
+                )
+                toastMessage.value = "连续多首歌曲播放失败，已暂停"
+                isPlaying.value = false
+                return@launch
+            }
+            Log.w(
+                "MusicVM",
+                "播放失败(${consecutiveFailureSkips}/$MAX_CONSECUTIVE_FAILURE_SKIPS)，自动切下一首: $reason"
+            )
+            nextSongInternal(fromFailure = true)
+        }
+    }
+
     private fun playRequestedSong(
         song: Song,
         newQueue: List<Song>? = null,
         vibrate: Boolean = true,
         fromQueue: Boolean = false
     ) {
+        // 用户主动点歌不受自动跳过保护计数影响
+        consecutiveFailureSkips = 0
         val needsUrl = song.source == SongSource.NETEASE && !song.isLocal && !song.isBiliVideo
         val requestId = beginPlayRequest(song.takeIf { fromQueue && needsUrl })
         if (vibrate) {
@@ -1860,6 +1930,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         allowNetworkReResolve: Boolean = true,
         recordPlayStats: Boolean = true
     ) {
+        val startRequestId = playRequestId
         Log.d("MusicVM", "startPlaying: ${song.name}, sourceList大小=${sourceList?.size ?: "无"}")
         
         // 请求音频焦点
@@ -1875,6 +1946,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         
         // 更新当前歌曲和索引状态
         currentSong.value = song
+        WaveformStore.onSongChanged(getApplication<Application>(), WaveformStore.stableKey(song))
         // 切歌立刻把封面交给桌面歌词：自动取色模式下字色跟着这首的封面走
         com.qian.jianyin.playback.DesktopLyricService.updateSongCover(song.pic)
         currentLrc.clear()
@@ -1947,7 +2019,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         forceRecheck = false
                     )
                     withContext(Dispatchers.Main) {
-                        if (currentSong.value?.let { isSameSong(it, song) } == true) {
+                        if (isPlayRequestActive(startRequestId, song)) {
                             startPlaying(
                                 song = song,
                                 sourceList = sourceList,
@@ -2006,6 +2078,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (localPath != null) {
                         // 使用本地文件播放
                         withContext(Dispatchers.Main) {
+                            if (!isPlayRequestActive(startRequestId, song)) return@withContext
                             val mediaUri = if (localPath.startsWith("content://") || localPath.startsWith("file://")) {
                                 Uri.parse(localPath)
                             } else {
@@ -2041,6 +2114,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 finalUrl = streamUrl
                                 // 重新创建mediaItem并播放 - 必须在主线程执行
                                 withContext(Dispatchers.Main) {
+                                    if (!isPlayRequestActive(startRequestId, song)) return@withContext
                                     // Headers已通过BiliPlayerHelper添加
                                     val mediaItem = MediaItem.Builder()
                                         .setUri(Uri.parse(streamUrl))
@@ -2063,19 +2137,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 
                                 Log.d("MusicVM", "B站视频音频流获取成功: ${song.name}")
-                                scheduleCacheAfterPlayback(
-                                    song = song,
-                                    streamUrl = streamUrl,
-                                    cacheCheck = biliCacheCheck,
-                                    quality = "bili",
-                                    includeLyrics = false,
-                                    tagPrefix = "自动缓存B站"
-                                )
+                                if (startRequestId == playRequestId) {
+                                    scheduleCacheAfterPlayback(
+                                        song = song,
+                                        streamUrl = streamUrl,
+                                        cacheCheck = biliCacheCheck,
+                                        quality = "bili",
+                                        includeLyrics = false,
+                                        tagPrefix = "自动缓存B站"
+                                    )
+                                }
                             } else {
                                 Log.e("MusicVM", "B站视频音频流获取失败")
+                                withContext(Dispatchers.Main) {
+                                    scheduleFailureAdvance(startRequestId, "B站视频音频流获取失败")
+                                }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             Log.e("MusicVM", "获取B站音频流错误", e)
+                            withContext(Dispatchers.Main) {
+                                scheduleFailureAdvance(startRequestId, "获取B站音频流错误: ${e.message}")
+                            }
                         }
                     }
                 }
@@ -2104,17 +2188,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val isKnownFallback = resolvedUrlQualities[finalUrl] == "fallback"
                 val needNetworkResolve = song.source == SongSource.NETEASE &&
                     localSongPath == null &&
-                    (finalUrl.isBlank() || song.isPreview || (finalUrl.startsWith("file://") && !isKnownFallback))
+                    (finalUrl.isBlank() || (song.isPreview && allowNetworkReResolve) ||
+                        (finalUrl.startsWith("file://") && !isKnownFallback))
                 if (needNetworkResolve && allowNetworkReResolve) {
                     Log.w("MusicVM", "播放前缓存不可用，重新解析网易云播放地址: ${song.name}")
                     viewModelScope.launch {
                         val resolved = fetchNeteaseSongUrl(song.copy(url = "", isPreview = false))
-                        val current = currentSong.value
-                        if (current == null || !isSameSong(current, song)) return@launch
+                        if (!isPlayRequestActive(startRequestId, song)) return@launch
                         if (resolved.url.isBlank()) {
                             toastMessage.value = "无法获取播放链接，请检查网络"
                             audioManager.abandonAudioFocus(audioFocusChangeListener)
                             isPlaying.value = false
+                            scheduleFailureAdvance(startRequestId, "网易云重新解析后地址为空")
                         } else {
                             updateSongInPlaybackLists(song, resolved)
                             val updatedSourceList = sourceList?.map {
@@ -2134,6 +2219,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     Log.e("MusicVM", "缓存不可用且无法重新获取网络播放地址: ${song.name}")
                     audioManager.abandonAudioFocus(audioFocusChangeListener)
                     isPlaying.value = false
+                    scheduleFailureAdvance(startRequestId, "缓存不可用且没有网络播放地址")
                     return
                 }
                 
@@ -2172,6 +2258,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     Log.d("MusicVM", "播放成功启动: ${song.name}")
                 } catch (e: Exception) {
                     Log.e("MusicVM", "播放失败: ${song.name}", e)
+                    scheduleFailureAdvance(startRequestId, "设置播放项失败: ${e.message}")
                 }
                 
                 //更新媒体会话
@@ -2201,6 +2288,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             Log.e("MusicVM", "播放初始化错误", e)
             audioManager.abandonAudioFocus(audioFocusChangeListener)
             isPlaying.value = false
+            scheduleFailureAdvance(startRequestId, "播放初始化错误: ${e.message}")
         }
 
         // 异步加载歌词
@@ -2322,6 +2410,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     
     fun nextSong() {
+        nextSongInternal(fromFailure = false)
+    }
+
+    private fun nextSongInternal(fromFailure: Boolean) {
+        if (!fromFailure) consecutiveFailureSkips = 0
         val requestId = beginPlayRequest()
         // 捕获 playQueue 快照，防止并发修改导致 IndexOutOfBoundsException
         val queue = playQueue.toList()
@@ -2369,11 +2462,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         // 持续播放模式：当当前歌曲是歌单最后一首时，处理歌单切换
         if (playMode.value == PlaybackMode.CONTINUOUS && playlistQueue.isNotEmpty()) {
-            val currentIndex = queue.indexOfFirst { isSameSong(it, currentSong.value ?: return@nextSong) }
+            val currentIndex = queue.indexOfFirst { isSameSong(it, currentSong.value ?: return@nextSongInternal) }
             if (currentIndex == queue.size - 1) {
                 // 当前歌曲是歌单最后一首，尝试切换到下一个歌单
                 viewModelScope.launch {
-                    handleContinuousModePlaylistSwitch()
+                    handleContinuousModePlaylistSwitch(requestId)
                 }
                 // 如果切换成功，handleContinuousModePlaylistSwitch 已经调用了 startPlaying，直接返回
                 return
@@ -2387,16 +2480,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val songWithUrl = fetchNeteaseSongUrl(nextSong)
                 // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
                 val target = currentQueueIndex.intValue
-                if (requestId != playRequestId || playQueue.getOrNull(target) != nextSong) return@launch
+                val queued = playQueue.getOrNull(target)
+                if (requestId != playRequestId || queued == null || !isSameSong(queued, nextSong)) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "nextSong: 获取网易云歌曲URL失败，歌曲: ${nextSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
+                    scheduleFailureAdvance(requestId, "下一首网易云地址为空")
                     return@launch
                 }
                 // 更新队列中的歌曲URL
                 playQueue[target] = songWithUrl
                 applyFadeOut {
-                    if (requestId == playRequestId && playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                    val queuedNow = playQueue.getOrNull(currentQueueIndex.intValue)
+                    if (requestId == playRequestId && queuedNow != null && isSameSong(queuedNow, songWithUrl)) {
                         startPlaying(songWithUrl, playQueue)
                     }
                 }
@@ -2410,7 +2506,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     
-    private suspend fun handleContinuousModePlaylistSwitch() {
+    private suspend fun handleContinuousModePlaylistSwitch(requestId: Long) {
+        if (requestId != playRequestId) return
         if (playlistQueue.isEmpty()) {
             Log.d("MusicVM", "持续播放模式：歌单队列为空，停止播放")
             isPlaying.value = false
@@ -2438,11 +2535,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val firstSong = nextPlaylist.songs[0]
             if (firstSong.source == SongSource.NETEASE) {
                 val songWithUrl = fetchNeteaseSongUrl(firstSong)
+                if (requestId != playRequestId) return
                 if (songWithUrl.url.isNotBlank()) {
                     playQueue[0] = songWithUrl
                     startPlaying(songWithUrl, playQueue)
                 } else {
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
+                    scheduleFailureAdvance(requestId, "持续播放下一歌单首曲地址为空")
                 }
             } else {
                 startPlaying(firstSong, nextPlaylist.songs)
@@ -2501,6 +2600,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun previousSong() {
+        consecutiveFailureSkips = 0
         val requestId = beginPlayRequest()
         // 捕获 playQueue 快照，防止并发修改导致 IndexOutOfBoundsException
         val queue = playQueue.toList()
@@ -2558,16 +2658,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val songWithUrl = fetchNeteaseSongUrl(prevSong)
                 // 解析期间可能又切了歌，旧结果不能写进新选中的队列行。
                 val target = currentQueueIndex.intValue
-                if (requestId != playRequestId || playQueue.getOrNull(target) != prevSong) return@launch
+                val queued = playQueue.getOrNull(target)
+                if (requestId != playRequestId || queued == null || !isSameSong(queued, prevSong)) return@launch
                 if (songWithUrl.url.isBlank()) {
                     Log.e("MusicVM", "previousSong: 获取网易云歌曲URL失败，歌曲: ${prevSong.name}")
                     toastMessage.value = "无法获取播放链接，请先登录网易云"
+                    scheduleFailureAdvance(requestId, "上一首网易云地址为空")
                     return@launch
                 }
                 // 更新队列中的歌曲URL
                 playQueue[target] = songWithUrl
                 applyFadeOut {
-                    if (requestId == playRequestId && playQueue.getOrNull(currentQueueIndex.intValue) == songWithUrl) {
+                    val queuedNow = playQueue.getOrNull(currentQueueIndex.intValue)
+                    if (requestId == playRequestId && queuedNow != null && isSameSong(queuedNow, songWithUrl)) {
                         startPlaying(songWithUrl, playQueue)
                     }
                 }
@@ -2588,6 +2691,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (player.isPlaying) {
             // 淡出途中又点了一次：按用户的意图当作"继续播放"
             if (audioFader.isFadingOut) play() else pause()
+        } else if (isPlaying.value) {
+            // 准备 / 缓冲阶段 player.isPlaying 还是 false，但界面处于播放态，点击应为暂停
+            pause()
         } else {
             play()
         }
@@ -2601,6 +2707,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun play() {
         userPaused = false
+        pausedByFocusLoss = false
 
         if (player.isPlaying) {
             // 淡出还没走完：撤回暂停，从当前音量继续升回去
@@ -2644,10 +2751,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun pause() {
         userPaused = true
+        pausedByFocusLoss = false
 
         if (!player.isPlaying) {
             // 已经在淡出中就不再重复触发；已暂停则确保会话状态一致
             if (!audioFader.isFadingOut) {
+                // 缓冲 / 准备阶段 player.isPlaying 也是 false，这里必须把 playWhenReady 关掉，
+                // 否则缓冲完还会自己开始播，进度条看起来像“暂停了还在往前走”
+                player.pause()
                 isPlaying.value = false
                 mediaSessionManager.updatePlaybackState(false, player.currentPosition)
             }

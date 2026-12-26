@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.material.icons.Icons
@@ -94,6 +95,7 @@ fun MyMusicScreenV2(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
+    val uiFontScale by DownloadSettingsStore.uiFontScaleFlow.collectAsState()
 
     // 歌单数据状态
     val syncedPlaylists = remember { mutableStateListOf<UserSyncedPlaylist>() }
@@ -126,6 +128,9 @@ fun MyMusicScreenV2(
             )
         )
     } // 0: 内嵌, 1: 网络
+
+    // 界面字体大小设置
+    var showUiFontSizeDialog by remember { mutableStateOf(false) }
 
     // 歌词字体大小设置相关状态
     var showLyricFontSizeDialog by remember { mutableStateOf(false) }
@@ -423,6 +428,7 @@ fun MyMusicScreenV2(
                                 3 -> "预设色"
                                 else -> "Mochi 青绿"
                             },
+                            uiFontScale = "${(uiFontScale * 100).roundToInt()}%",
                             lyricFontSize = "${lyricFontSize.roundToInt()}sp",
                             gradientBrightness = "${(gradientBrightnessMultiplier * 100).toInt()}%",
                             keepScreenOn = keepScreenOnEnabled,
@@ -450,6 +456,7 @@ fun MyMusicScreenV2(
                                 lyricFontSize = PlaybackSettingsStore.getLyricFontSize(context)
                                 showLyricFontSizeDialog = true
                             },
+                            onUiFontSize = { showUiFontSizeDialog = true },
                             onGradientBrightness = {
                                 gradientBrightnessMultiplier =
                                     PlaybackSettingsStore.getGradientBrightnessMultiplier(context)
@@ -626,6 +633,30 @@ fun MyMusicScreenV2(
             onDismiss = { showLyricFontSizeDialog = false },
             preview = {
                 LyricSizePreview(lyricFontSize) { setSize(PlaybackSettingsStore.DEFAULT_LYRIC_SIZE) }
+            }
+        )
+
+        val uiFontRange = DownloadSettingsStore.uiFontScaleRange
+        MochiSliderDialog(
+            visible = showUiFontSizeDialog,
+            title = "界面字体大小",
+            value = uiFontScale,
+            valueRange = uiFontRange,
+            steps = ((uiFontRange.endInclusive - uiFontRange.start) /
+                DownloadSettingsStore.UI_FONT_SCALE_STEP).roundToInt() - 1,
+            valueText = "${(uiFontScale * 100).roundToInt()}%",
+            message = "设置、歌单与按钮文字一起缩放；全屏播放器歌词仍由全屏播放器设置单独控制。",
+            onValueChange = { value ->
+                DownloadSettingsStore.setUiFontScale(context, value)
+            },
+            onDismiss = { showUiFontSizeDialog = false },
+            preview = {
+                UiFontSizePreview {
+                    DownloadSettingsStore.setUiFontScale(
+                        context,
+                        DownloadSettingsStore.DEFAULT_UI_FONT_SCALE
+                    )
+                }
             }
         )
 

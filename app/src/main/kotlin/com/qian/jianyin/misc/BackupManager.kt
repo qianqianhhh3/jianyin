@@ -174,6 +174,7 @@ class BackupManager(private val context: Context) {
             "customUri" to (DownloadSettingsStore.getCustomUri(context)?.toString() ?: ""),
             "themeSource" to DownloadSettingsStore.getThemeSource(context),
             "seedColor" to DownloadSettingsStore.getSeedColor(context),
+            "uiFontScale" to DownloadSettingsStore.getUiFontScale(context),
             "vibrationEnabled" to DownloadSettingsStore.isVibrationEnabled(context),
             "hazeEffectEnabled" to DownloadSettingsStore.isHazeEffectEnabled(context),
             "lyricFontSize" to PlaybackSettingsStore.getLyricFontSize(context),
@@ -476,6 +477,7 @@ class BackupManager(private val context: Context) {
             (settings["autoPlayOnStart"] as? Boolean)?.let { setAutoPlayOnStartEnabled(context, it) }
             (settings["themeSource"] as? Number)?.let { setThemeSource(context, it.toInt().coerceIn(0, 3)) }
             (settings["seedColor"] as? Number)?.let { setSeedColor(context, it.toLong()) }
+            (settings["uiFontScale"] as? Number)?.let { setUiFontScale(context, it.toFloat()) }
             (settings["vibrationEnabled"] as? Boolean)?.let { setVibrationEnabled(context, it) }
             (settings["hazeEffectEnabled"] as? Boolean)?.let { setHazeEffectEnabled(context, it) }
             val useCustomPath = settings["useCustomPath"] as? Boolean ?: false

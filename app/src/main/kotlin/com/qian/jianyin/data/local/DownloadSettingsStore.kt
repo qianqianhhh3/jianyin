@@ -6,6 +6,7 @@ import android.os.Environment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 
 /**
  * 下载设置存储类
@@ -32,6 +33,7 @@ object DownloadSettingsStore {
     private const val KEY_VIBRATION_ENABLED = "vibration_enabled"               // 震动开关
     private const val KEY_BACKUP_AUDIO_API_URL = "backup_audio_api_url"         // 备用音源API地址
     private const val KEY_HAZE_EFFECT_ENABLED = "haze_effect_enabled"         // Haze效果开关
+    private const val KEY_UI_FONT_SCALE = "ui_font_scale"                      // 界面字体缩放倍数
     // 旧版key用于迁移
     private const val KEY_CUSTOM_PATH_OLD = "custom_download_path"
 
@@ -83,6 +85,14 @@ object DownloadSettingsStore {
     // 专辑封面取色（实时，不持久化）
     private val _coverColorFlow = MutableStateFlow(0L)
     val coverColorFlow: StateFlow<Long> = _coverColorFlow.asStateFlow()
+
+    // ========== 界面字体缩放 ==========
+    const val DEFAULT_UI_FONT_SCALE = 1f
+    const val UI_FONT_SCALE_STEP = 0.05f
+    val uiFontScaleRange = 0.8f..1.4f
+
+    private val _uiFontScaleFlow = MutableStateFlow(DEFAULT_UI_FONT_SCALE)
+    val uiFontScaleFlow: StateFlow<Float> = _uiFontScaleFlow.asStateFlow()
 
     fun initDarkMode(context: Context) {
         _darkModeFlow.value = getDarkMode(context)
@@ -378,6 +388,33 @@ object DownloadSettingsStore {
 
     fun initSeedColor(context: Context) {
         _seedColorFlow.value = getSeedColor(context)
+    }
+
+    fun getUiFontScale(context: Context): Float {
+        return normalizeUiFontScale(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getFloat(KEY_UI_FONT_SCALE, DEFAULT_UI_FONT_SCALE)
+        )
+    }
+
+    fun setUiFontScale(context: Context, scale: Float) {
+        val normalized = normalizeUiFontScale(scale)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_UI_FONT_SCALE, normalized)
+            .apply()
+        _uiFontScaleFlow.value = normalized
+    }
+
+    fun initUiFontScale(context: Context) {
+        _uiFontScaleFlow.value = getUiFontScale(context)
+    }
+
+    private fun normalizeUiFontScale(scale: Float): Float {
+        if (!scale.isFinite()) return DEFAULT_UI_FONT_SCALE
+        val clamped = scale.coerceIn(uiFontScaleRange)
+        val steps = ((clamped - uiFontScaleRange.start) / UI_FONT_SCALE_STEP).roundToInt()
+        val snapped = uiFontScaleRange.start + steps * UI_FONT_SCALE_STEP
+        return ((snapped * 100f).roundToInt() / 100f).coerceIn(uiFontScaleRange)
     }
 
     fun setCoverColor(argb: Long) {

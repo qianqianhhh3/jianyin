@@ -31,6 +31,7 @@ import ui.feice.mochi.anim.MochiSprings
 import com.qian.jianyin.ui.components.CrossfadeCover
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.components.rememberPlayerCover
+import com.qian.jianyin.ui.WithoutUiFontScale
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.shape.MochiRoundedRectangle
 
@@ -113,7 +114,9 @@ internal fun PlayerStage(
             enter = fadeIn(tween(245, delayMillis = 115)),
             exit = fadeOut(tween(145))
         ) {
-            key(song.source, song.id, song.cid) { MochiLyrics(vm, song, preview) }
+            WithoutUiFontScale {
+                key(song.source, song.id, song.cid) { MochiLyrics(vm, song, preview) }
+            }
         }
 
         // 封面和投影在同一层淡出，避免内容消失后外层仍投下完整阴影。

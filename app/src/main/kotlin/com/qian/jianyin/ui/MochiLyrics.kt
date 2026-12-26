@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ui.feice.mochi.anim.MochiSprings
 import com.qian.jianyin.util.VibrationManager
+import com.qian.jianyin.ui.WithoutUiFontScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import ui.feice.mochi.basic.MochiDialogAction
@@ -249,15 +250,17 @@ internal fun LyricSizePreview(fontSize: Float, reset: () -> Unit) {
         while (true) withFrameNanos { time.longValue = ((it - start) / 1_000_000L) % 4200L }
     }
     Column(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 106.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f), MochiRoundedRectangle(18.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            LyricText(time, sample, true, fontSize.sp)
-            Spacer(Modifier.height(6.dp))
-            LyricText(time, translation, true, fontSize.sp * 0.72f, secondary = true)
+        WithoutUiFontScale {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 106.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f), MochiRoundedRectangle(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                LyricText(time, sample, true, fontSize.sp)
+                Spacer(Modifier.height(6.dp))
+                LyricText(time, translation, true, fontSize.sp * 0.72f, secondary = true)
+            }
         }
         TextButton(onClick = reset, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("恢复默认字号 · ${PlaybackSettingsStore.DEFAULT_LYRIC_SIZE.toInt()} sp")

@@ -17,8 +17,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.materialkolor.rememberDynamicColorScheme
@@ -83,10 +85,34 @@ private fun MochiColorScheme.toMaterialScheme(): ColorScheme {
 // 只在主窗口记录触点和截取旧主题，桌面歌词浮窗仍单独使用 JianYinTheme。
 internal val LocalThemeReveal = staticCompositionLocalOf<MochiThemeRevealState?> { null }
 
+// 主窗口进入界面字体缩放前的系统字号。全屏播放器歌词用它还原系统字号，继续只跟随歌词自己的设置。
+internal val LocalBaseFontScale = staticCompositionLocalOf<Float?> { null }
+
+/** 让局部内容忽略「界面字体大小」，重新使用系统字号。 */
+@Composable
+internal fun WithoutUiFontScale(content: @Composable () -> Unit) {
+    val base = LocalBaseFontScale.current
+    val density = LocalDensity.current
+    if (base == null || base == density.fontScale) {
+        content()
+    } else {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, base),
+            content = content
+        )
+    }
+}
+
 @Composable
 internal fun JianYinAppTheme(content: @Composable () -> Unit) {
     val reveal = rememberMochiThemeRevealState()
-    CompositionLocalProvider(LocalThemeReveal provides reveal) {
+    val uiFontScale by DownloadSettingsStore.uiFontScaleFlow.collectAsState()
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalThemeReveal provides reveal,
+        LocalBaseFontScale provides density.fontScale,
+        LocalDensity provides Density(density.density, density.fontScale * uiFontScale)
+    ) {
         MochiThemeRevealHost(reveal, Modifier.fillMaxSize()) {
             JianYinTheme {
                 val window = LocalActivity.current?.window
