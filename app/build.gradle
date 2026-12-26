@@ -78,9 +78,10 @@
     implementation "androidx.navigation:navigation-compose:2.8.9"
 
     // mochi-compose：iOS 式交互 / G2 连续圆角 / 液态玻璃组件库
-    implementation "io.github.feice11:mochi-compose:0.3.0"
-    // mochi-icons：Ionicons 线框图标，目录页图标统一用它
-    implementation "io.github.feice11:mochi-icons:0.3.0"
+    def mochiVersion = "0.7.0"
+    implementation "io.github.feice11:mochi-compose:$mochiVersion"
+    // mochi-icons：内置 Lucide 图标，兼容原有 Ionicons 名称
+    implementation "io.github.feice11:mochi-icons:$mochiVersion"
 
     // Media3 播放器
     def media3_version = "1.11.1"
@@ -110,9 +111,6 @@
     implementation "androidx.palette:palette-ktx:1.0.0"
     // MaterialKolor — Material You 配色生成
     implementation libs.material.kolor
-    // Haze library for blur effects
-    implementation("dev.chrisbanes.haze:haze:1.7.2")
-    implementation("dev.chrisbanes.haze:haze-materials:1.7.2")
     // Konfetti confetti effect
     implementation("nl.dionsegijn:konfetti-compose:2.0.2")
     // 权限处理

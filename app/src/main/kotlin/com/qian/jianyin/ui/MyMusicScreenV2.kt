@@ -53,12 +53,6 @@ import androidx.compose.material3.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,7 +83,7 @@ private fun fadeCurveName(curve: Int): String = when (curve) {
     else -> "等功率"
 }
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalAnimationApi::class, ExperimentalHazeApi::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalAnimationApi::class)
 @Composable
 fun MyMusicScreenV2(
     vm: MusicViewModel,
@@ -203,26 +197,13 @@ fun MyMusicScreenV2(
         )
     }
 
-    // Haze效果开关
-    var hazeEffectEnabled by remember {
-        mutableStateOf(
-            DownloadSettingsStore.isHazeEffectEnabled(context)
-        )
-    }
-
     // 第三方音源设置状态刷新
     var resolverRevision by remember { mutableStateOf(0) }
     val resolverStatus = remember(resolverRevision) {
         ResolverSettingsStore.summary(context)
     }
 
-    // 深色模式设置相关状态
-    var showDarkModeDialog by remember { mutableStateOf(false) }
-    var selectedDarkMode by remember {
-        mutableStateOf(
-            DownloadSettingsStore.getDarkMode(context)
-        )
-    } // 0: 跟随系统, 1: 浅色, 2: 深色
+    val selectedDarkMode by DownloadSettingsStore.darkModeFlow.collectAsState()
 
     // 主题色设置相关状态
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -435,14 +416,11 @@ fun MyMusicScreenV2(
                             },
                             autoCacheEnabled = autoCacheEnabled,
                             resolverStatus = resolverStatus,
-                            darkMode = when (selectedDarkMode) {
-                                1 -> "浅色"
-                                2 -> "深色"
-                                else -> "跟随系统"
-                            },
+                            darkMode = selectedDarkMode,
                             theme = when (selectedThemeSource) {
                                 1 -> "壁纸取色"
                                 2 -> "专辑封面"
+                                3 -> "预设色"
                                 else -> "内置配色"
                             },
                             lyricFontSize = "${lyricFontSize.roundToInt()}sp",
@@ -504,10 +482,6 @@ fun MyMusicScreenV2(
                                 DownloadSettingsStore.setAutoCacheEnabled(context, enabled)
                             },
                             onResolverChanged = { resolverRevision++ },
-                            onDarkMode = {
-                                selectedDarkMode = DownloadSettingsStore.getDarkMode(context)
-                                showDarkModeDialog = true
-                            },
                             onTheme = {
                                 selectedThemeSource = DownloadSettingsStore.getThemeSource(context)
                                 selectedSeedColor = DownloadSettingsStore.getSeedColor(context)
@@ -701,19 +675,6 @@ fun MyMusicScreenV2(
                 DownloadSettingsStore.setFadeCurve(context, it)
             },
             onDismiss = { showFadeDurationDialog = false }
-        )
-
-        // 深色模式
-        MochiChoiceDialog(
-            visible = showDarkModeDialog,
-            title = "深色模式",
-            options = listOf(0 to "跟随系统", 1 to "浅色", 2 to "深色"),
-            selected = selectedDarkMode,
-            onSelect = {
-                selectedDarkMode = it
-                DownloadSettingsStore.setDarkMode(context, it)
-            },
-            onDismiss = { showDarkModeDialog = false }
         )
 
         // 主题色：内置 / 壁纸 / 专辑封面 / 自选预设色，和引导页是同一套

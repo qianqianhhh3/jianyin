@@ -69,10 +69,10 @@
 - **播放列表管理** - 创建、编辑、同步播放列表（支持 Bilibili 收藏夹同步）
 - **音乐下载与导入** - 支持在线下载和本地文件导入
 - **第三方音源回退** - 官方音源不可用时按 Meting → CHKSZ → UNM → LX 脚本依次尝试，支持导入 LX Music 用户脚本
-- **毛玻璃效果 (Haze)** - 精美的模糊视觉效果
+- **渐变模糊顶栏** - 滚动时内容越靠近顶栏越模糊，支持按设备能力自动降级
 - **动态流光背景** - Android 13+ RuntimeShader (AGSL) 驱动的全屏播放器流光着色器背景，颜色随封面自动取色
 - **动态取色 (Material You)** - 基于 MaterialKolor 生成配色，配色来源可选内置配色 / 壁纸 / 专辑封面
-- **深色模式** - 完整的深色/浅色主题支持，支持跟随系统
+- **深色模式** - 支持跟随系统、浅色和深色。手动切换明暗时，新主题从触点展开
 - **歌曲分享** - 支持歌曲链接、歌词文本和六种配色的图片卡片，可保存到相册
 - **全屏歌词** - 支持主题色逐字高亮、间奏提示、拖动预览和长按分享单句
 - **桌面歌词** - 悬浮桌面歌词服务
@@ -101,8 +101,8 @@
   - `androidx.compose.material3:material3`
   - `androidx.compose.material:material-icons-extended`
 - **AndroidX Activity Compose** - `androidx.activity:activity-compose:1.10.1`
-- **mochi-compose 0.3.0** - `io.github.feice11:mochi-compose` iOS 式组件库（主题、列表、导航、玻璃、动效、取色器）
-- **mochi-icons 0.3.0** - `io.github.feice11:mochi-icons` 图标集（Ionicons，Outline / Filled / Sharp 三种画法）
+- **mochi-compose 0.7.0** - `io.github.feice11:mochi-compose` iOS 式组件库（主题、列表、导航、玻璃、动效、取色器）
+- **mochi-icons 0.7.0** - `io.github.feice11:mochi-icons` 图标集（Lucide，兼容 Ionicons 名称，支持 Outline / Filled / Sharp 三种画法）
 - **AndroidX Navigation Compose** - `androidx.navigation:navigation-compose:2.8.9`
 - **AndroidX Lifecycle ViewModel Compose** - `androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7`
 
@@ -138,8 +138,6 @@
 
 ### UI 效果
 
-- **Haze 1.7.2** - `dev.chrisbanes.haze:haze:1.7.2` 毛玻璃模糊效果
-  - `dev.chrisbanes.haze:haze-materials:1.7.2` Material 风格模糊效果
 - **Konfetti 2.0.2** - `nl.dionsegijn:konfetti-compose:2.0.2` 彩纸/粒子庆祝动画
 - **Palette** - `androidx.palette:palette-ktx:1.0.0` 图片取色
 - **MaterialKolor 3.0.1** - `com.materialkolor:material-kolor:3.0.1` Material You 动态配色生成
@@ -631,7 +629,6 @@ chore: 构建/工具相关
 ### UI 效果
 
 - [mochi-compose](https://github.com/feice11/mochi-compose) - iOS 式 Compose 组件库（见上方特别感谢）
-- [Haze](https://github.com/chrisbanes/haze) - Compose 毛玻璃模糊效果库
 - [Konfetti](https://github.com/DionSegijn/Konfetti) - Compose 纸屑/彩纸粒子动画
 - [MaterialKolor](https://github.com/jordond/MaterialKolor) - Material You 动态取色库
 

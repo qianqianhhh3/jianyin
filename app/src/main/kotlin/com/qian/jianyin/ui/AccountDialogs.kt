@@ -3,10 +3,6 @@ package com.qian.jianyin
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import android.widget.Toast
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +29,6 @@ import ui.feice.mochi.basic.MochiDialogTextField
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text as MochiText
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 /**
  * 手动 Cookie 登录。
@@ -73,7 +68,7 @@ fun NeteaseCookieLoginDialog(
         }
     }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = { if (!busy) onDismiss() },
@@ -172,7 +167,7 @@ fun NeteasePhoneCodeLoginDialog(
         }
     }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = { if (!busy && !sending) onDismiss() },
@@ -247,25 +242,19 @@ fun NeteaseLogoutDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = MaterialTheme.colorScheme
-    if (show) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            containerColor = colorScheme.surface,
-            title = { Text("网易云账号") },
-            text = { Text("确定要退出网易云登录吗？") },
-            confirmButton = {
-                TextButton(onClick = {
-                    NeteaseApiService.logout()
-                    onDismiss()
-                    Toast.makeText(context, "已退出网易云登录", Toast.LENGTH_SHORT).show()
-                }) { Text("退出", color = MaterialTheme.colorScheme.error) }
+    MochiActionsDialog(
+        visible = show,
+        title = "网易云账号",
+        message = "确定要退出网易云登录吗？",
+        actions = listOf(
+            MochiDialogAction("退出", MochiDialogActionRole.Destructive) {
+                NeteaseApiService.logout()
+                Toast.makeText(context, "已退出网易云登录", Toast.LENGTH_SHORT).show()
             },
-            dismissButton = {
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        )
-    }
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel)
+        ),
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -275,26 +264,20 @@ fun BiliLogoutDialog(
     vm: MusicViewModel
 ) {
     val context = LocalContext.current
-    val colorScheme = MaterialTheme.colorScheme
-    if (show) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            containerColor = colorScheme.surface,
-            title = { Text("B站账号") },
-            text = { Text("确定要退出B站登录吗？") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val biliApi = com.qian.jianyin.bili.BiliApi.getInstance(context)
-                    biliApi.clearCookies()
-                    vm.biliLoginState.value = MusicViewModel.BiliLoginState.NotLoggedIn
-                    onDismiss()
-                    Toast.makeText(context, "已退出B站登录", Toast.LENGTH_SHORT).show()
-                }) { Text("退出", color = MaterialTheme.colorScheme.error) }
+    MochiActionsDialog(
+        visible = show,
+        title = "B站账号",
+        message = "确定要退出B站登录吗？",
+        actions = listOf(
+            MochiDialogAction("退出", MochiDialogActionRole.Destructive) {
+                val biliApi = com.qian.jianyin.bili.BiliApi.getInstance(context)
+                biliApi.clearCookies()
+                vm.biliLoginState.value = MusicViewModel.BiliLoginState.NotLoggedIn
+                Toast.makeText(context, "已退出B站登录", Toast.LENGTH_SHORT).show()
             },
-            dismissButton = {
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        )
-    }
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel)
+        ),
+        onDismiss = onDismiss
+    )
 }
 

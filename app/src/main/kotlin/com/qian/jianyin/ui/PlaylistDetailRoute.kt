@@ -255,9 +255,9 @@ internal class PlaylistDetailHost(
                 showCreateDialog = false
                 createName = ""
             },
-            onDismissCreateDialogCancel = {
-                showCreateDialog = false
+            onOpenCreateDialog = {
                 createName = ""
+                showCreateDialog = true
             }
         )
     }

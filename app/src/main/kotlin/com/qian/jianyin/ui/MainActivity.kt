@@ -153,19 +153,13 @@ import com.qian.jianyin.netease.api.NeteaseApiService
 import com.qian.jianyin.playback.AudioPlaybackService
 import com.qian.jianyin.playback.DesktopLyricService
 import com.qian.jianyin.playback.DesktopLyricSettings
-import com.qian.jianyin.ui.JianYinTheme
+import com.qian.jianyin.ui.JianYinAppTheme
 import com.qian.jianyin.ui.components.CirroPlayerMotion
 import com.qian.jianyin.ui.components.MorphingPlayPauseButton
 import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
 import com.qian.jianyin.ui.shapes.PlayButtonShape
 import com.qian.jianyin.ui.view.ShaderBackground
 import com.qian.jianyin.util.VibrationManager
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
@@ -490,7 +484,7 @@ class MainActivity : ComponentActivity() {
             // 连续一年弹窗状态
             val showYearDialog = remember { mutableStateOf(isYearMilestone) }
             
-            JianYinTheme {
+            JianYinAppTheme {
                 // 首次启动走完整引导；条款升版的老用户只补「确认条款」那一步，不再重复问音质 / 主题
                 val needsOnboarding = remember {
                     mutableStateOf(
@@ -1566,35 +1560,20 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
     
     // 根级不主动拦截返回；二级页/菜单的 callback 优先，没人处理时由 Activity 兜底回后台
     
-    // 底栏标签项：mochi 的 MochiTabItem，选中用实心图标
     val mochiTabs = remember {
+        fun tab(label: String, icon: String) = MochiTabItem(
+            label = label,
+            icon = { tint -> MochiIcon(icon, tint = tint) },
+            selectedIcon = { tint -> MochiIcon(icon, tint = tint, style = MochiIconStyle.Filled) }
+        )
         persistentListOf(
-            MochiTabItem(
-                label = "首页",
-                icon = { tint -> Icon(Icons.Outlined.Home, contentDescription = null, tint = tint) },
-                selectedIcon = { tint -> Icon(Icons.Filled.Home, contentDescription = null, tint = tint) }
-            ),
-            // 推荐页：位置先占住，内容后面再填
-            MochiTabItem(
-                label = "推荐",
-                icon = { tint -> Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = tint) },
-                selectedIcon = { tint -> Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = tint) }
-            ),
-            MochiTabItem(
-                label = "搜索",
-                icon = { tint -> Icon(Icons.Outlined.Search, contentDescription = null, tint = tint) },
-                selectedIcon = { tint -> Icon(Icons.Filled.Search, contentDescription = null, tint = tint) }
-            ),
-            MochiTabItem(
-                label = "资料库",
-                icon = { tint -> Icon(Icons.Outlined.LibraryMusic, contentDescription = null, tint = tint) },
-                selectedIcon = { tint -> Icon(Icons.Filled.LibraryMusic, contentDescription = null, tint = tint) }
-            )
+            tab("首页", "home"),
+            tab("推荐", "sparkles"),
+            tab("搜索", "search"),
+            tab("资料库", "library")
         )
     }
 
-    // 创建 HazeState
-    val hazeState = remember { HazeState() }
     var playerVisible by rememberSaveable { mutableStateOf(false) }
 
     @Composable
@@ -1657,13 +1636,7 @@ fun MainScreenFramework(vm: MusicViewModel = viewModel()) {
         }
     ) { innerPadding ->
         // 关键：这里不再使用 .padding(innerPadding)，让内容可以穿透到导航栏下方
-        Box(Modifier
-            .fillMaxSize()
-            .then(
-                @OptIn(ExperimentalHazeApi::class)
-                Modifier.hazeSource(state = hazeState)
-            )
-        ) {
+        Box(Modifier.fillMaxSize()) {
             // 将页面切换放入 AnimatedContent
             AnimatedContent(
                 targetState = selectedItem,

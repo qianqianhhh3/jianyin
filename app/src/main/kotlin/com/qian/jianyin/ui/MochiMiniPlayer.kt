@@ -1,5 +1,6 @@
 package com.qian.jianyin
 
+import ui.feice.mochi.icons.MochiIconStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -10,10 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
@@ -116,8 +112,9 @@ internal fun MochiMiniPlayer(
             contentAlignment = Alignment.Center
         ) {
             MochiBlurCrossfade(playing) { isPlaying ->
-                Icon(
-                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                MochiIcon(
+                    name = if (isPlaying) "pause" else "play",
+                    style = MochiIconStyle.Filled,
                     contentDescription = if (isPlaying) "暂停" else "播放",
                     tint = scheme.onSurface,
                     modifier = Modifier.size(18.dp)
@@ -242,8 +239,9 @@ internal fun MochiAccessoryRow(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Filled.MyLocation,
+                        MochiIcon(
+                            name = "locate",
+                            style = MochiIconStyle.Filled,
                             contentDescription = "定位到正在播放",
                             tint = scheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp)

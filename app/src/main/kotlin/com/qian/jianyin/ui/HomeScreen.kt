@@ -3,97 +3,59 @@ package com.qian.jianyin
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import coil.compose.AsyncImage
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qian.jianyin.netease.api.NeteaseApiService
-import com.qian.jianyin.ui.components.rememberCoverPlaceholderPainter
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSkeleton
 import ui.feice.mochi.basic.Text as MochiText
-import ui.feice.mochi.effect.content.mochiBlurReveal
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBarBackdrop
 import ui.feice.mochi.effect.mask.mochiScrollEdgeBlur
-import ui.feice.mochi.list.mochiListSection
-import ui.feice.mochi.list.rows
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListColors
 import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.MochiSelectableRow
+import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rememberMochiListEditState
+import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiScrollEdgeDefaults
 import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.navigation.MochiTitleBarDefaults
-import ui.feice.mochi.theme.MochiMaterials
-import ui.feice.mochi.theme.MochiScrollEdge
-import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.rememberMochiNavigator
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
-import ui.feice.mochi.theme.defaultTextStyles
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalAnimationApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -104,7 +66,6 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val homeVm: HomeScreenViewModel = viewModel()
-    val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
 
     // 登录是在独立 Activity 里完成的，回到首页时对比登录态，变了就重拉个人日推
@@ -193,10 +154,9 @@ internal fun PlaylistDetailPage(
     onConfirmCreatePlaylist: () -> Unit,
     onDismissAddDialog: () -> Unit,
     onDismissCreateDialog: () -> Unit,
-    onDismissCreateDialogCancel: () -> Unit
+    onOpenCreateDialog: () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = MaterialTheme.colorScheme
 
     var showSearchBox by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -430,6 +390,8 @@ internal fun PlaylistDetailPage(
                                     key = originalIndex,
                                     title = song.name,
                                     subtitle = subtitle.takeIf { it.isNotBlank() },
+                                    leadingStyle = MochiListLeadingStyle.Tile,
+                                    leadingSize = 44.dp,
                                     leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                     colors = rowColors,
                                     onClick = { onSongClick(song, originalIndex) }
@@ -438,6 +400,8 @@ internal fun PlaylistDetailPage(
                                 MochiListRow(
                                     title = song.name,
                                     subtitle = subtitle.takeIf { it.isNotBlank() },
+                                    leadingStyle = MochiListLeadingStyle.Tile,
+                                    leadingSize = 44.dp,
                                     leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                     colors = rowColors,
                                     onClick = { onSongClick(song, originalIndex) },
@@ -456,7 +420,7 @@ internal fun PlaylistDetailPage(
             }
 
             // 右下角浮动按钮组，竖向排：平时是「选择」「定位到正在播放」，
-            // 编辑态换成「全选 / 取消全选」「下载」，顶栏只留一个按钮，标题不会被挤到图标下面。
+            // 编辑态换成「全选 / 取消全选」「添加到歌单」「下载」，顶栏只留一个按钮，标题不会被挤到图标下面。
             // 贴着底栏放，滚动时自动淡出、停下再回来
             val allSelected = songs.isNotEmpty() && selectedSongs.size >= songs.size
             val isScrolling by remember(listState) {
@@ -478,18 +442,25 @@ internal fun PlaylistDetailPage(
             ) {
                 if (isSelectionMode) {
                     FloatingCircleButton(
-                        icon = if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll,
+                        icon = if (allSelected) "remove-circle" else "checkmark-done",
                         description = if (allSelected) "取消全选" else "全选",
                         onClick = onSelectAll
                     )
+                    if (selectedSongs.isNotEmpty()) {
+                        FloatingCircleButton(
+                            icon = "add-circle",
+                            description = "添加到歌单",
+                            onClick = onAddToPlaylist
+                        )
+                    }
                     FloatingCircleButton(
-                        icon = Icons.Filled.Download,
+                        icon = "download",
                         description = "下载选中",
                         onClick = onDownload
                     )
                 } else {
                     FloatingCircleButton(
-                        icon = Icons.Outlined.CheckCircle,
+                        icon = "checkmark-circle",
                         description = "选择歌曲",
                         onClick = { onSongLongClick(-1) }
                     )
@@ -519,8 +490,8 @@ internal fun PlaylistDetailPage(
                         }
                     } else {
                         MochiBarIconButton(onClick = { showSearchBox = !showSearchBox }) {
-                            Icon(
-                                Icons.Outlined.Search,
+                            MochiIcon(
+                                name = "search",
                                 contentDescription = "搜索歌曲",
                                 tint = MochiTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
@@ -539,41 +510,30 @@ internal fun PlaylistDetailPage(
                 !it.id.startsWith("local_") || it.isLocalPlaylist
             }
         }
-        AlertDialog(
-            onDismissRequest = onDismissAddDialog,
-            title = { Text("添加到歌单") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    if (otherPlaylists.isEmpty()) {
-                        Text("没有其他歌单可添加", modifier = Modifier.padding(vertical = 16.dp))
-                    } else {
+        AppMochiTheme {
+            MochiDialog(
+                visible = true,
+                onDismissRequest = onDismissAddDialog,
+                title = "添加到歌单",
+                message = if (otherPlaylists.isEmpty()) "还没有可添加的歌单" else null,
+                actions = persistentListOf(
+                    MochiDialogAction("创建新歌单", MochiDialogActionRole.Primary, onClick = onOpenCreateDialog),
+                    MochiDialogAction("取消", MochiDialogActionRole.Cancel)
+                ),
+                dismissOnOutsideTap = true
+            ) {
+                if (otherPlaylists.isNotEmpty()) {
+                    MochiListSection {
                         otherPlaylists.forEach { target ->
-                            val coverPlaceholder = rememberCoverPlaceholderPainter()
-                            ListItem(
-                                headlineContent = { Text(target.name) },
-                                supportingContent = { Text("${target.songs.size} 首歌曲") },
-                                leadingContent = {
-                                    AsyncImage(
-                                        model = target.coverPic,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop,
-                                        placeholder = coverPlaceholder,
-                                        error = coverPlaceholder
-                                    )
-                                },
-                                modifier = Modifier.clickable {
-                                    val songsToAdd =
-                                        selectedSongs.mapNotNull { songs.getOrNull(it) }
-                                    var addedCount = 0
-                                    songsToAdd.forEach { s ->
-                                        if (PlaylistDataStore.addSongToPlaylist(
-                                                context, target.id, s
-                                            )
-                                        ) addedCount++
-                                    }
+                            MochiListRow(
+                                title = target.name,
+                                subtitle = "${target.songs.size} 首歌曲",
+                                leadingStyle = MochiListLeadingStyle.Tile,
+                                leadingSize = 44.dp,
+                                leading = { MochiCover(url = target.coverPic, size = 44.dp) },
+                                onClick = {
+                                    val addedCount = selectedSongs.mapNotNull { songs.getOrNull(it) }
+                                        .count { PlaylistDataStore.addSongToPlaylist(context, target.id, it) }
                                     onDismissAddDialog()
                                     Toast.makeText(
                                         context,
@@ -584,52 +544,22 @@ internal fun PlaylistDetailPage(
                             )
                         }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    ListItem(
-                        headlineContent = { Text("创建新歌单", color = colorScheme.primary) },
-                        leadingContent = {
-                            Icon(Icons.Default.Add, null, tint = colorScheme.primary)
-                        },
-                        modifier = Modifier.clickable {
-                            onDismissAddDialog()
-                            onCreatePlaylistName("")
-                            onDismissCreateDialogCancel()
-                        }
-                    )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismissAddDialog) { Text("取消") }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+            }
+        }
     }
 
-    if (showCreatePlaylistDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissCreateDialogCancel,
-            title = { Text("创建新歌单") },
-            text = {
-                OutlinedTextField(
-                    value = createPlaylistName,
-                    onValueChange = onCreatePlaylistName,
-                    label = { Text("歌单名称") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = onConfirmCreatePlaylist,
-                    enabled = createPlaylistName.isNotBlank()
-                ) { Text("创建并添加") }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissCreateDialogCancel) { Text("取消") }
-            },
-            containerColor = MaterialTheme.colorScheme.surface
-        )
-    }
+    MochiInputDialog(
+        visible = showCreatePlaylistDialog,
+        title = "创建新歌单",
+        value = createPlaylistName,
+        placeholder = "歌单名称",
+        onValueChange = onCreatePlaylistName,
+        onDismiss = onDismissCreateDialog,
+        onConfirm = onConfirmCreatePlaylist,
+        confirmLabel = "创建并添加",
+        confirmEnabled = createPlaylistName.isNotBlank()
+    )
 }
 
 /** 大标题折叠进度：滚过半高后平滑升到 1，滚出屏幕后固定 1（与首页同一条曲线） */
@@ -643,32 +573,3 @@ private fun detailLargeTitleProgress(scrollOffset: Int, titleHeight: Int, pastTi
 /** 顶栏折叠标题最长留 12 个字符，太长会压到右边按钮下面 */
 private fun String.shortTitle(max: Int = 12): String =
     if (length <= max) this else take(max - 1) + "…"
-
-/** 右下角那组浮动圆按钮：实底 primaryContainer，任何封面上都看得见 */
-@Composable
-private fun FloatingCircleButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit
-) {
-    val scheme = MochiTheme.colorScheme
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(scheme.primaryContainer)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = scheme.onPrimaryContainer,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}

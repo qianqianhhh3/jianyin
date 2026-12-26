@@ -1,6 +1,5 @@
 package com.qian.jianyin
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,8 +52,6 @@ import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
-import ui.feice.mochi.theme.defaultTextStyles
 
 /**
  * 听歌统计详情页（mochi 版），排版照 Rhythm Stats：
@@ -68,8 +65,7 @@ fun MochiStatsPage(
     onBack: () -> Unit,
     history: List<Song>
 ) {
-    val scheme = rememberMochiScheme()
-    AppMochiTheme(colors = animateMochiColorScheme(scheme)) {
+    AppMochiTheme {
         val context = LocalContext.current
         val userStats = remember(context) { UserStatsManager(context) }
         val musicStats = remember(context) { MusicStatsManager(context) }
@@ -250,6 +246,7 @@ fun MochiStatsPage(
                                         title = song.name,
                                         subtitle = song.artist.takeIf { it.isNotBlank() },
                                         leadingStyle = MochiListLeadingStyle.Tile,
+                                        leadingSize = 44.dp,
                                         leading = { MochiSongCover(song = song, size = 44.dp, corner = 12.dp) },
                                         trailing = {
                                             Column(horizontalAlignment = Alignment.End) {

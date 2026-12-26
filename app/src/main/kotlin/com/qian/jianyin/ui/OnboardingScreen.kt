@@ -23,13 +23,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -67,7 +67,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,7 +76,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.qian.jianyin.netease.api.NeteaseApiService
+import com.qian.jianyin.ui.DarkModeSelector
 import com.qian.jianyin.ui.ThemeColorUtil
+import java.util.concurrent.TimeUnit
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -103,12 +104,9 @@ import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
-import java.util.concurrent.TimeUnit
 
 /**
  * 引导页管理器
@@ -216,7 +214,7 @@ fun OnboardingScreen(
 
     // 外面是 JianYinTheme（Material 配色），这里换成同一套颜色的 mochi 配色：
     // 引导页里所有控件、图标、文字都从 MochiTheme 取色，主题色一改整页跟着变
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         ProvideMochiOverscroll {
             OnboardingContent(
                 context = context,
@@ -241,18 +239,6 @@ private fun OnboardingContent(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // 引导页整屏浅底色：状态栏图标跟着主题明暗走，系统是深色、app 里选了浅色时别留一排看不见的白图标
-    val view = LocalView.current
-    DisposableEffect(view, scheme.isDark) {
-        val window = (view.context as? android.app.Activity)?.window
-        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-        val previous = controller?.isAppearanceLightStatusBars
-        controller?.isAppearanceLightStatusBars = !scheme.isDark
-        onDispose {
-            if (previous != null) controller.isAppearanceLightStatusBars = previous
-        }
-    }
-
     val pagerState = rememberPagerState(
         initialPage = startPage.coerceIn(0, PAGE_COUNT - 1)
     ) { PAGE_COUNT }
@@ -261,7 +247,7 @@ private fun OnboardingContent(
     // ── 个性化草稿：改一下就写盘，完成时不用再回写 ──
     var playQuality by remember { mutableStateOf(DownloadSettingsStore.getPlayQuality(context)) }
     var downloadQuality by remember { mutableStateOf(DownloadSettingsStore.getDownloadQuality(context)) }
-    var darkMode by remember { mutableIntStateOf(DownloadSettingsStore.getDarkMode(context)) }
+    val darkMode by DownloadSettingsStore.darkModeFlow.collectAsState()
     var themeSource by remember { mutableIntStateOf(DownloadSettingsStore.getThemeSource(context)) }
     var seedColor by remember { mutableLongStateOf(DownloadSettingsStore.getSeedColor(context)) }
     var progressStyle by remember { mutableStateOf(readProgressStyle(context)) }
@@ -425,10 +411,6 @@ private fun OnboardingContent(
                         darkMode = darkMode,
                         themeSource = themeSource,
                         seedColor = seedColor,
-                        onDarkMode = { mode ->
-                            darkMode = mode
-                            DownloadSettingsStore.setDarkMode(context, mode)
-                        },
                         onBuiltInColor = {
                             // 回到应用自带配色：种子色留着不删，切回来选中的还是上一次挑的那支
                             DownloadSettingsStore.setThemeSource(context, 0)
@@ -870,7 +852,6 @@ private fun LookStep(
     darkMode: Int,
     themeSource: Int,
     seedColor: Long,
-    onDarkMode: (Int) -> Unit,
     onBuiltInColor: () -> Unit,
     onPresetColor: (Long) -> Unit,
     onWallpaperColor: () -> Unit,
@@ -883,12 +864,7 @@ private fun LookStep(
         subtitle = "修改后立即生效，无需重启应用。"
     ) {
         SectionLabel("明暗")
-        MochiSegmentedControl(
-            selectedIndex = darkMode.coerceIn(0, 2),
-            onSelect = onDarkMode,
-            items = persistentListOf("跟随系统", "浅色", "深色"),
-            modifier = Modifier.fillMaxWidth()
-        )
+        DarkModeSelector(darkMode)
 
         Spacer(Modifier.height(20.dp))
 

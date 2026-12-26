@@ -56,7 +56,6 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 @Composable
 internal fun ResolverSettingsPage(
@@ -308,7 +307,7 @@ private fun LxImportDialog(
     onImportUrl: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = { if (!busy) onDismiss() },
@@ -385,7 +384,7 @@ private fun LxScriptDialog(
         if (source.enabled) "状态：已启用" else "状态：已停用",
     ).joinToString("\n").ifBlank { source.id }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -486,7 +485,7 @@ private fun ResolverEditDialog(
         else -> null
     }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = { if (!busy) onDismiss() },

@@ -18,7 +18,6 @@ import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 /**
  * 版本更新弹窗（mochi 版）
@@ -40,7 +39,7 @@ fun VersionUpdateDialog(
     val update = versionUpdate
     if (!isVisible || update == null) return
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismissRequest,

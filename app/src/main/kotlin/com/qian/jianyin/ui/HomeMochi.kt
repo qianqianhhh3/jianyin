@@ -1,6 +1,5 @@
 package com.qian.jianyin
 
-import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,14 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,13 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,21 +40,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import kotlinx.coroutines.delay
 import com.qian.jianyin.netease.NeteasePlaylistResult
 import com.qian.jianyin.netease.NeteaseSongSearchResult
+import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiSkeleton
 import ui.feice.mochi.basic.Text
@@ -71,16 +62,13 @@ import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBarBackdrop
 import ui.feice.mochi.effect.mask.mochiScrollEdgeBlur
 import ui.feice.mochi.effect.mask.mochiScrollFadeMask
+import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.navigation.MochiScrollEdgeDefaults
 import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.navigation.MochiTitleBarDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
-import ui.feice.mochi.theme.MochiMaterials
-import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
-import ui.feice.mochi.theme.defaultTextStyles
 
 private val PagePadding = 16.dp
 
@@ -129,21 +117,7 @@ internal fun HomeBaseMochi(
     onOpenPlaylist: (id: String, name: String) -> Unit,
     onOpenStats: () -> Unit = {}
 ) {
-    val scheme = rememberMochiScheme()
-    AppMochiTheme(colors = animateMochiColorScheme(scheme)) {
-        // 这一页顶部是浅底色：状态栏图标跟着主题明暗走，深色系统配浅色主题时别留一排看不见的白图标
-        val view = LocalView.current
-        val darkScheme = MochiTheme.colorScheme.isDark
-        DisposableEffect(view, darkScheme) {
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            val previous = controller?.isAppearanceLightStatusBars
-            controller?.isAppearanceLightStatusBars = !darkScheme
-            onDispose {
-                if (previous != null) controller.isAppearanceLightStatusBars = previous
-            }
-        }
-
+    AppMochiTheme {
         val state = homeVm.uiState
         // 用会保存的滚动状态：冷启动从顶部开始，从别的页回来还停在原来的位置，
         // 头图不会因为状态被重建而凭空跳走
@@ -287,8 +261,9 @@ internal fun HomeBaseMochi(
                 backdrop = backdrop,
                 actions = {
                     MochiBarIconButton(onClick = { homeVm.refresh() }) {
-                        Icon(
-                            Icons.Filled.Refresh,
+                        MochiIcon(
+                            name = "refresh",
+                            style = MochiIconStyle.Filled,
                             contentDescription = "刷新推荐",
                             tint = MochiTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp)
@@ -493,8 +468,9 @@ private fun SectionHeader(
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.onSurfaceVariant
                 )
-                Icon(
-                    Icons.Rounded.ChevronRight,
+                MochiIcon(
+                    name = "chevron-forward",
+                    style = MochiIconStyle.Filled,
                     contentDescription = null,
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -672,8 +648,9 @@ private fun HistoryRail(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
-                    Icons.Filled.PlayArrow,
+                MochiIcon(
+                    name = "play",
+                    style = MochiIconStyle.Filled,
                     contentDescription = null,
                     tint = MochiTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)

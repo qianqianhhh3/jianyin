@@ -1,14 +1,8 @@
 package com.qian.jianyin
 
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.Icons
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,27 +12,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
+import com.qian.jianyin.ui.DarkModeSelector
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.theme.MochiDefaults
-import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 /**
  * 设置页要显示的值。每次进页面从各 Store 读一遍，改完再回填。
@@ -51,7 +41,7 @@ internal data class SettingsState(
     val fadeSummary: String,
     val autoCacheEnabled: Boolean,
     val resolverStatus: String,
-    val darkMode: String,
+    val darkMode: Int,
     val theme: String,
     val lyricFontSize: String,
     val gradientBrightness: String,
@@ -83,7 +73,6 @@ internal class SettingsActions(
     val onDownloadPath: () -> Unit,
     val onAutoCacheToggle: (Boolean) -> Unit,
     val onResolverChanged: () -> Unit,
-    val onDarkMode: () -> Unit,
     val onTheme: () -> Unit,
 )
 
@@ -268,12 +257,12 @@ private fun SettingsRootPage(
 
             item(key = "appearance") {
                 SettingsSection(header = "外观与反馈") {
-                    MochiListRow(
-                        title = "深色模式",
-                        value = state.darkMode,
-                        chevron = true,
-                        onClick = actions.onDarkMode,
-                        leading = { MochiIcon("moon", style = MochiIconStyle.Filled) }
+                    DarkModeSelector(
+                        mode = state.darkMode,
+                        modifier = Modifier.padding(
+                            horizontal = MochiListDefaults.RowPadding,
+                            vertical = MochiListDefaults.RowVerticalPadding
+                        )
                     )
                     MochiListRow(
                         title = "主题色",
@@ -532,15 +521,6 @@ private fun QualityRow(
     MochiListRow(
         title = label,
         onClick = onClick,
-        trailing = if (selected) {
-            {
-                Icon(
-                    androidx.compose.material.icons.Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = MochiTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        } else null
+        checked = selected
     )
 }

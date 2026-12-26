@@ -9,9 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +27,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -44,23 +40,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +62,7 @@ import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSearchBarDefaults
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.mask.mochiScrollEdgeBlur
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.list.LocalMochiListItemSpacing
@@ -89,8 +77,10 @@ import ui.feice.mochi.list.rememberMochiListEditState
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.list.withMochiItemAnimation
 import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiScrollEdgeDefaults
 import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.navigation.MochiTitleBarDefaults
+import ui.feice.mochi.navigation.mochiScrollEdgeFade
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
@@ -173,19 +163,6 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
     var searchScope by remember { mutableStateOf(SearchScope.ALL) }
     // 多选状态：key 就是结果里的下标，和原来那套选中逻辑一一对应
     val edit = rememberMochiListEditState()
-
-    // 这一页是浅底色：状态栏图标跟着主题明暗走
-    val view = LocalView.current
-    val darkScheme = cs.isDark
-    DisposableEffect(view, darkScheme) {
-        val window = (view.context as? android.app.Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val previous = controller?.isAppearanceLightStatusBars
-        controller?.isAppearanceLightStatusBars = !darkScheme
-        onDispose {
-            if (previous != null) controller.isAppearanceLightStatusBars = previous
-        }
-    }
 
     val results = vm.searchResults
     val history = vm.searchHistory
@@ -273,10 +250,9 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
         animationSpec = MochiSprings.smooth(durationMillis = 180),
         label = "searchScopeAlpha"
     )
-    // 实底这一段：标题 / 搜索胶囊 / 范围控件都落在里面，正文从它下面开始
-    val headerSolid = statusBar + titleBarHeight + searchRowHeight + scopeSpace
-    // 下沿渐隐：和底栏那一层反过来，内容从底色里淡进来，不用模糊
-    val headerTail = 32.dp
+    // 搜索范围展开和进入多选时，模糊边界跟随整个顶栏的高度。
+    val headerHeight = statusBar + titleBarHeight + searchRowHeight + scopeSpace
+    val edgeProgress = MochiScrollEdgeDefaults.progress(listState)
     val sectionSpacing = MochiListDefaults.SectionSpacing
 
     // 正在播放那一行：结果换了、歌换了都重新定位一次
@@ -294,11 +270,11 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
         CompositionLocalProvider(LocalMochiListItemSpacing provides sectionSpacing) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().mochiScrollEdgeBlur(headerHeight, alpha = edgeProgress),
                 contentPadding = PaddingValues(
                     start = SearchRowHorizontalPadding,
                     end = SearchRowHorizontalPadding,
-                    top = headerSolid + headerTail + 6.dp,
+                    top = headerHeight + MochiListDefaults.SectionSpacing,
                     bottom = bottomInset + MochiListDefaults.SectionSpacing
                 ),
                 verticalArrangement = Arrangement.spacedBy(sectionSpacing)
@@ -424,6 +400,8 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
                                         key = index,
                                         title = song.name,
                                         subtitle = song.artist.takeIf { it.isNotBlank() },
+                                        leadingStyle = MochiListLeadingStyle.Tile,
+                                        leadingSize = SearchCoverSize,
                                         leading = { SearchRowCover(song = song, playing = playing) },
                                         colors = rowColors
                                     )
@@ -461,21 +439,7 @@ private fun SearchPage(vm: MusicViewModel, bottomInset: Dp) {
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                // 实底盖住滚上来的正文，下沿再拉一条 32dp 的渐隐，内容从底色里淡进来
-                .drawBehind {
-                    drawRect(background)
-                    val tail = headerTail.toPx()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to background,
-                            1f to Color.Transparent,
-                            startY = size.height,
-                            endY = size.height + tail
-                        ),
-                        topLeft = Offset(0f, size.height),
-                        size = Size(size.width, tail)
-                    )
-                }
+                .mochiScrollEdgeFade(background, alpha = edgeProgress)
         ) {
             if (edit.editing) {
                 // 多选：和歌单详情页同一个顶栏 —— 返回退出、标题是已选数量、「完成」收尾
@@ -660,36 +624,5 @@ private fun SearchRowCover(song: Song, playing: Boolean) {
                 PlayingBars(color = scheme.onPrimaryContainer)
             }
         }
-    }
-}
-
-/** 页面右下角那颗圆按钮：primaryContainer 底、纯图标、按下不出水波，和歌单页同一套 */
-@Composable
-private fun FloatingCircleButton(
-    icon: String,
-    description: String,
-    onClick: () -> Unit
-) {
-    val scheme = MochiTheme.colorScheme
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(scheme.primaryContainer)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center
-    ) {
-        MochiIcon(
-            name = icon,
-            contentDescription = null,
-            tint = scheme.onPrimaryContainer,
-            size = 20.dp,
-            style = MochiIconStyle.Filled
-        )
     }
 }

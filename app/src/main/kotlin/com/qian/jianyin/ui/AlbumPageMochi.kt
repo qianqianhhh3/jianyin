@@ -13,16 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,11 +34,13 @@ import com.qian.jianyin.Song
 import com.qian.jianyin.netease.NeteaseAlbumDetail
 import com.qian.jianyin.netease.api.NeteaseApiService
 import com.qian.jianyin.toSong
+import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
@@ -55,8 +51,6 @@ import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
-import ui.feice.mochi.theme.defaultTextStyles
 
 /**
  * 专辑页（mochi 版），骨架和歌手页一致：
@@ -75,13 +69,7 @@ fun MochiAlbumPage(
     onBack: () -> Unit,
     onOpenArtist: (String) -> Unit = {}
 ) {
-    val scheme = rememberMochiScheme()
-
-    MochiTheme(
-        colors = animateMochiColorScheme(scheme),
-        textStyles = defaultTextStyles(),
-        systemBarAppearance = false
-    ) {
+    AppMochiTheme {
         var album by remember(albumId) { mutableStateOf<NeteaseAlbumDetail?>(null) }
         var loading by remember(albumId) { mutableStateOf(true) }
         var reloadToken by remember(albumId) { mutableStateOf(0) }
@@ -106,13 +94,13 @@ fun MochiAlbumPage(
                 when {
                     loading -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MochiTheme.colorScheme.primary)
+                            MochiActivityIndicator(size = 32.dp)
                         }
                         LoadingBarForPage(onBack)
                     }
 
                     detail == null -> {
-                        AlbumLoadFailed(onBack = onBack, onRetry = { reloadToken++ })
+                        CollectionLoadFailed("专辑信息加载失败", onBack) { reloadToken++ }
                         LoadingBarForPage(onBack)
                     }
 
@@ -229,6 +217,7 @@ private fun AlbumScaffold(
                             subtitle = trackSubtitle(song.album, song.artist),
                             onClick = { vm.playNeteaseSong(song, songs) },
                             leadingStyle = MochiListLeadingStyle.Tile,
+                            leadingSize = 38.dp,
                             leading = { TrackLeading(position = index + 1, coverUrl = song.pic) },
                             trailing = if (playing) {
                                 { PlayingBars(color = MochiTheme.colorScheme.primary) }
@@ -303,8 +292,9 @@ private fun AlbumHero(
                 enabled = enabled,
                 style = MochiButtonStyle.Filled
             ) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
+                MochiIcon(
+                    name = "play",
+                    style = MochiIconStyle.Filled,
                     contentDescription = null,
                     tint = scheme.onPrimary,
                     modifier = Modifier.size(20.dp)
@@ -322,8 +312,9 @@ private fun AlbumHero(
                 style = MochiButtonStyle.Tonal,
                 size = 48.dp
             ) {
-                Icon(
-                    Icons.Rounded.Shuffle,
+                MochiIcon(
+                    name = "shuffle",
+                    style = MochiIconStyle.Filled,
                     contentDescription = "随机播放",
                     tint = scheme.onSecondaryContainer,
                     modifier = Modifier.size(22.dp)
@@ -351,38 +342,6 @@ private fun TrackLeading(position: Int, coverUrl: String) {
                 style = MochiTheme.textStyles.labelSmall,
                 color = scheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-private fun AlbumLoadFailed(onBack: () -> Unit, onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "专辑信息加载失败",
-            style = MochiTheme.textStyles.titleMedium,
-            color = MochiTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "检查网络与网易云登录状态后重试",
-            style = MochiTheme.textStyles.footnote,
-            color = MochiTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MochiButton(onClick = onRetry, style = MochiButtonStyle.Filled) {
-                Text("重试", style = MochiTheme.textStyles.body)
-            }
-            MochiButton(onClick = onBack, style = MochiButtonStyle.Text) {
-                Text("返回", style = MochiTheme.textStyles.body)
-            }
         }
     }
 }

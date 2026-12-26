@@ -17,7 +17,6 @@ import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 /**
  * 下载进度弹窗（mochi 版）
@@ -41,7 +40,7 @@ fun DownloadProgressDialog(
     val isCancelled = DownloadStateManager.isCancelled
     val isCancelling = isDownloading && isCancelled
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = {

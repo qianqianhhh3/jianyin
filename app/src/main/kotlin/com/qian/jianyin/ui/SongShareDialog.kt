@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,13 +28,13 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.*
+import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 
 @Composable
 internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int, singleLine: Boolean = false, dismiss: () -> Unit) {
@@ -89,7 +88,7 @@ internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int,
         onDismissRequest = { if (editing) editing = false else dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+        AppMochiTheme {
             val colors = MochiTheme.colorScheme
             val styles = MochiTheme.textStyles
             val screen = Modifier.fillMaxSize().background(MochiDefaults.groupedBackground()).safeDrawingPadding()
@@ -146,7 +145,7 @@ internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int,
                         }.value
                     }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (bitmap == null) CircularProgressIndicator(color = colors.primary)
+                        if (bitmap == null) MochiActivityIndicator(size = 32.dp)
                         else Image(bitmap.asImageBitmap(), text,
                             Modifier.widthIn(max = 420.dp).aspectRatio(bitmap.width.toFloat() / bitmap.height)
                                 .clip(MochiRoundedRectangle(22.dp)))
@@ -195,11 +194,13 @@ internal fun SongShareDialog(song: Song, lyrics: List<LyricEntry>, current: Int,
 
 @Composable
 private fun SharePill(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
-    val colors = MochiTheme.colorScheme
-    Box(modifier.clip(MochiCapsule).background(colors.primary.copy(alpha = if (enabled) 1f else 0.4f))
-        .clickable(enabled = enabled, onClick = click).padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center) {
-        Text(label, style = MochiTheme.textStyles.body, color = colors.onPrimary)
+    MochiButton(
+        modifier = modifier,
+        enabled = enabled,
+        onClick = click,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(label, style = MochiTheme.textStyles.body)
     }
 }
 

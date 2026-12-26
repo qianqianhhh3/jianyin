@@ -4,7 +4,6 @@ import ui.feice.mochi.picker.MochiWheelPicker
 import ui.feice.mochi.picker.MochiWheelPickerGroup
 
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -22,9 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +48,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.animateMochiColorScheme
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -81,7 +75,7 @@ internal fun MochiChoiceDialog(
     message: String? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -97,16 +91,7 @@ internal fun MochiChoiceDialog(
                         MochiListRow(
                             title = label,
                             onClick = { onSelect(value) },
-                            trailing = if (selected == value) {
-                                {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = MochiTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            } else null
+                            checked = selected == value
                         )
                     }
                 }
@@ -171,7 +156,7 @@ internal fun MochiThemeDialog(
         }
     }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         val scheme = MochiTheme.colorScheme
         // 内置配色这条包含「自选那一支内置色」：选了内置色，来源仍旧算内置
         val builtInSelected = themeSource == 0 || themeSource == 3
@@ -338,7 +323,7 @@ internal fun MochiSliderDialog(
     preview: (@Composable () -> Unit)? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -388,7 +373,7 @@ internal fun MochiSwitchDialog(
     message: String? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -437,10 +422,11 @@ internal fun MochiInputDialog(
     onConfirm: () -> Unit,
     message: String? = null,
     confirmLabel: String = "保存",
+    confirmEnabled: Boolean = true,
     extraAction: MochiDialogAction? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -449,7 +435,7 @@ internal fun MochiInputDialog(
             actions = persistentListOf(
                 *listOfNotNull(
                     extraAction,
-                    MochiDialogAction(confirmLabel, MochiDialogActionRole.Primary, onClick = onConfirm),
+                    MochiDialogAction(confirmLabel, MochiDialogActionRole.Primary, enabled = confirmEnabled, onClick = onConfirm),
                     MochiDialogAction("取消", MochiDialogActionRole.Cancel)
                 ).toTypedArray()
             ),
@@ -479,7 +465,7 @@ internal fun MochiActionsDialog(
     message: String? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -512,7 +498,7 @@ internal fun NeteaseLoginMethodDialog(
     }
     actions += MochiDialogAction("取消", MochiDialogActionRole.Cancel)
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiConfirmationDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -551,7 +537,7 @@ internal fun BiliAccountDialog(
     }
     actions += MochiDialogAction("取消", MochiDialogActionRole.Cancel)
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiConfirmationDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -586,7 +572,7 @@ internal fun MochiStringChoiceDialog(
     message: String? = null
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -602,16 +588,7 @@ internal fun MochiStringChoiceDialog(
                         MochiListRow(
                             title = label,
                             onClick = { onSelect(key) },
-                            trailing = if (selected == key) {
-                                {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = MochiTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            } else null
+                            checked = selected == key
                         )
                     }
                 }
@@ -633,7 +610,7 @@ internal fun MochiFadeDialog(
     onDismiss: () -> Unit
 ) {
     if (!visible) return
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -682,16 +659,7 @@ internal fun MochiFadeDialog(
                             MochiListRow(
                                 title = label,
                                 onClick = { onCurveChange(value) },
-                                trailing = if (curve == value) {
-                                    {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = MochiTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                } else null
+                                checked = curve == value
                             )
                         }
                     }
@@ -719,7 +687,7 @@ internal fun MochiBackupDialog(
     var isRestoring by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -839,7 +807,7 @@ internal fun MochiDownloadPathDialog(
     val defaultPath = remember { DownloadManager.getDownloadDirectory(context).absolutePath }
     val customLabel = customUri?.let { uri -> uri.path ?: uri.toString() } ?: "未选择"
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,
@@ -866,31 +834,15 @@ internal fun MochiDownloadPathDialog(
                             title = "默认路径",
                             subtitle = defaultPath,
                             onClick = { useCustomPath = false },
-                            trailing = if (!useCustomPath) {
-                                {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = MochiTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            } else null
+                            checked = !useCustomPath
                         )
                         MochiListRow(
                             title = "自定义目录",
                             subtitle = customLabel,
                             onClick = { useCustomPath = true },
+                            checked = useCustomPath,
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (useCustomPath) {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = MochiTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
                                     Box(
                                         Modifier
                                             .size(32.dp)
@@ -950,7 +902,7 @@ internal fun MochiSleepTimerDialog(
     var hourIndex by remember(visible, initialHour) { mutableStateOf(initialHour.coerceIn(0, 23)) }
     var minuteIndex by remember(visible, initialMinute) { mutableStateOf(initialMinute.coerceIn(0, 59)) }
 
-    AppMochiTheme(colors = animateMochiColorScheme(rememberMochiScheme())) {
+    AppMochiTheme {
         MochiDialog(
             visible = true,
             onDismissRequest = onDismiss,

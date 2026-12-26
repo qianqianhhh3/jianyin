@@ -1,16 +1,15 @@
 package com.qian.jianyin
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiProgressBar
 
 /**
  * 导入进度弹窗
@@ -21,75 +20,32 @@ fun ImportProgressDialog(
     isVisible: Boolean,
     onDismissRequest: () -> Unit
 ) {
-    if (isVisible) {
-        AlertDialog(
+    if (!isVisible) return
+    val state = ImportStateManager
+    AppMochiTheme {
+        MochiDialog(
+            visible = true,
             onDismissRequest = onDismissRequest,
-            title = {
-                Text(
-                    text = "正在导入",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.Bold
-                    )
-                )
+            dismissOnBack = false,
+            title = when {
+                state.errorMessage.isNotEmpty() -> "导入失败"
+                state.isImporting -> "正在导入"
+                else -> "导入完成"
             },
-            text = {
-                Column(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "${ImportStateManager.currentSongIndex + 1}/${ImportStateManager.totalSongs}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    
-                    Text(
-                        text = ImportStateManager.currentSongName,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp
-                        ),
-                        modifier = Modifier
-                            .padding(bottom = 16.dp)
-                            .fillMaxWidth()
-                            .wrapContentWidth(Alignment.CenterHorizontally)
-                    )
-                    
-                    LinearProgressIndicator(
-                        progress = { ImportStateManager.currentProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surface
-                    )
-                    
-                    if (ImportStateManager.errorMessage.isNotEmpty()) {
-                        Text(
-                            text = ImportStateManager.errorMessage,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.error
-                            ),
-                            modifier = Modifier.padding(bottom = 16.dp)
-                        )
-                    }
-                }
+            message = state.errorMessage.ifEmpty {
+                listOfNotNull(
+                    if (state.totalSongs > 0) "${state.currentSongIndex + 1} / ${state.totalSongs}" else null,
+                    state.currentSongName.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
             },
-            confirmButton = {
-                Button(
-                    onClick = onDismissRequest,
-                    enabled = !ImportStateManager.isImporting,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(text = "关闭")
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false
+            actions = persistentListOf(
+                MochiDialogAction("关闭", MochiDialogActionRole.Primary, enabled = !state.isImporting)
             )
-        )
+        ) {
+            MochiProgressBar(
+                progress = state.currentProgress,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            )
+        }
     }
 }

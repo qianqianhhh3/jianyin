@@ -1,5 +1,11 @@
 package com.qian.jianyin
 
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiEmptyState
+import com.qian.jianyin.ui.LocalThemeReveal
+import ui.feice.mochi.theme.MochiTopBarStyle
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +61,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import ui.feice.mochi.icons.MochiIconStyle
@@ -333,17 +337,13 @@ internal fun trackSubtitle(album: String, artist: String): String? =
 /** 字号换算：列表行里放行进数字用 */
 internal val TrackNumberSize = 15.sp
 
-/**
- * 全 app 统一的 mochi 主题入口。
- *
- * 和直接写 [MochiTheme] 的区别：
- * - 顶栏的滚动边缘毛玻璃默认就开着、而且比库默认的 22dp 厚一档（34dp），
- *   所有用了 [ui.feice.mochi.navigation.MochiTitleBar] 的页面都自带这层模糊，不用每页再配；
- * - 字体、系统栏外观、配色（跟随 app 主题）都在这里一次定死，页面里不再各写一套。
- */
+/** 揭开期间直接使用新配色，避免动画里的新画面还在从旧色过渡。 */
 @Composable
 internal fun AppMochiTheme(
-    colors: MochiColorScheme = animateMochiColorScheme(rememberMochiScheme()),
+    colors: MochiColorScheme = animateMochiColorScheme(
+        rememberMochiScheme(),
+        animate = LocalThemeReveal.current?.isRevealing != true
+    ),
     content: @Composable () -> Unit
 ) {
     MochiTheme(
@@ -352,7 +352,7 @@ internal fun AppMochiTheme(
         systemBarAppearance = false,
         materials = remember {
             MochiMaterials(
-                scrollEdge = MochiScrollEdge(blur = 34.dp, fill = 0.86f, fillDark = 0.8f)
+                scrollEdge = MochiScrollEdge.of(MochiTopBarStyle.GradientBlur)
             )
         },
         content = content
@@ -511,9 +511,9 @@ private fun HeroPill(text: String, playing: Boolean, onClick: () -> Unit) {
  * mochi 图标（mochi-icons 的 Ionicons 线框图标）。
  *
  * 设置页、资料库这类目录页的图标统一走它，不再混用 Material Icons：
- * 同一个尺寸、同一套描边、颜色跟随所在的列表行（[ui.feice.mochi.list.MochiListRow] 的强调色）。
+ * 颜色默认跟随主题强调色，兼容旧版 Ionicons 图标名。
  *
- * @param name Ionicons 名，带 `-outline` 后缀
+ * @param name Lucide 或兼容的 Ionicons 名称
  */
 @Composable
 internal fun MochiIcon(
@@ -535,6 +535,40 @@ internal fun MochiIcon(
             tint = tint,
             size = size,
             contentDescription = contentDescription
+        )
+    }
+}
+
+/** 搜索和歌单多选共用同一套浮动操作。 */
+@Composable
+internal fun FloatingCircleButton(
+    icon: String,
+    description: String,
+    onClick: () -> Unit
+) {
+    MochiIconButton(onClick = onClick, style = MochiButtonStyle.Tonal, size = 48.dp) {
+        MochiIcon(
+            name = icon,
+            contentDescription = description,
+            tint = MochiTheme.colorScheme.onSecondaryContainer,
+            size = 20.dp,
+            style = MochiIconStyle.Filled
+        )
+    }
+}
+
+@Composable
+internal fun CollectionLoadFailed(title: String, onBack: () -> Unit, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        MochiEmptyState(
+            title = title,
+            message = "检查网络与网易云登录状态后重试",
+            action = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MochiButton(onClick = onRetry) { Text("重试") }
+                    MochiButton(onClick = onBack, style = MochiButtonStyle.Text) { Text("返回") }
+                }
+            }
         )
     }
 }

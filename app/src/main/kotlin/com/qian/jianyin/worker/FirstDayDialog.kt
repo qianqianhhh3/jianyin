@@ -1,22 +1,15 @@
 package com.qian.jianyin
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import nl.dionsegijn.konfetti.compose.KonfettiView
 import nl.dionsegijn.konfetti.core.Angle
 import nl.dionsegijn.konfetti.core.Party
@@ -39,6 +32,7 @@ fun FirstDayDialog(
     content: String = "这是你使用的第一天，继续努力",
     onDismissRequest: () -> Unit
 ) {
+    if (!isVisible) return
     val confettiColors = remember {
         listOf(
             Color(0xfffce18a),
@@ -90,78 +84,15 @@ fun FirstDayDialog(
         )
     }
 
-    AnimatedVisibility(
-        visible = isVisible,
-        enter = scaleIn(
-            initialScale = 0.9f,
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        ) + fadeIn(
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        ),
-        exit = scaleOut(
-            targetScale = 0.9f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-        ) + fadeOut(
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+    KonfettiView(modifier = Modifier.fillMaxSize(), parties = parties)
+    AppMochiTheme {
+        MochiDialog(
+            visible = true,
+            onDismissRequest = onDismissRequest,
+            title = title,
+            message = content,
+            actions = persistentListOf(MochiDialogAction("好的", MochiDialogActionRole.Primary)),
+            dismissOnOutsideTap = true
         )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onDismissRequest() }
-        ) {
-            // 彩纸特效层
-            KonfettiView(
-                modifier = Modifier.fillMaxSize(),
-                parties = parties
-            )
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(0.85f)
-                    .background(MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp))
-                    .padding(24.dp)
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { }
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Divider(color = MaterialTheme.colorScheme.onSurface.copy(0.2f))
-                    Spacer(Modifier.height(24.dp))
-
-                    Text(
-                        content,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-
-                    Spacer(Modifier.height(32.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Button(
-                            onClick = { onDismissRequest() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text("好的", color = MaterialTheme.colorScheme.onPrimary)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
