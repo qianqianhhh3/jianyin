@@ -236,11 +236,11 @@ internal fun LibraryBaseMochi(
                 }
                 MochiBarIconButton(onClick = onOpenSettings) {
                     MochiIcon(
-                        name = "cog",
+                        name = "settings",
                         contentDescription = "设置",
                         tint = MochiTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                        style = MochiIconStyle.Filled
+                        size = 21.dp,
+                        style = MochiIconStyle.Outline
                     )
                 }
             }

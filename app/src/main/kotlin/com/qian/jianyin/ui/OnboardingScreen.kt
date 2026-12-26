@@ -911,7 +911,7 @@ private fun LookStep(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "「内置配色」里选的是应用自带的配色；壁纸与封面取色会跟随系统壁纸和当前播放的封面变化。",
+            text = "内置配色默认为 Mochi 青绿。选择壁纸或封面取色后，主题色会随壁纸或当前歌曲封面变化。",
             style = MochiTheme.textStyles.footnote,
             color = scheme.onSurfaceVariant
         )

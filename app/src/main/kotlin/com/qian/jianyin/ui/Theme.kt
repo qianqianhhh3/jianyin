@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -16,7 +17,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -29,56 +29,56 @@ import ui.feice.mochi.effect.content.MochiThemeRevealHost
 import ui.feice.mochi.effect.content.MochiThemeRevealState
 import ui.feice.mochi.effect.content.rememberMochiThemeRevealState
 import ui.feice.mochi.effect.content.revealIfShadeChanges
+import ui.feice.mochi.theme.DefaultKeyColor
+import ui.feice.mochi.theme.MochiColorScheme
+import ui.feice.mochi.theme.darkColorScheme as mochiDarkColorScheme
+import ui.feice.mochi.theme.lightColorScheme as mochiLightColorScheme
 
-// ── 默认内置配色 ──
+// 内置主题直接沿用 Mochi 的色阶，让 Material 组件与 Mochi 页面共用同一套颜色。
+private val BuiltInDark by lazy { mochiDarkColorScheme().toMaterialScheme() }
+private val BuiltInLight by lazy { mochiLightColorScheme().toMaterialScheme() }
 
-private val BuiltInDark = darkColorScheme(
-    primary = Color(0xFFA7C2F7),
-    onPrimary = Color(0xFF002F5C),
-    primaryContainer = Color(0xFF004187),
-    onPrimaryContainer = Color(0xFFD6E3FF),
-    secondary = Color(0xFFBAC4D8),
-    onSecondary = Color(0xFF252F3E),
-    secondaryContainer = Color(0xFF3B4758),
-    onSecondaryContainer = Color(0xFFD6E0F0),
-    tertiary = Color(0xFFFFA726),
-    onTertiary = Color(0xFF3D2E00),
-    tertiaryContainer = Color(0xFF553800),
-    error = Color(0xFFFF4444),
-    onError = Color(0xFF690005),
-    background = Color(0xFF121212),
-    onBackground = Color(0xFFE1E1E1),
-    surface = Color(0xFF1E1E1E),
-    onSurface = Color(0xFFE1E1E1),
-    surfaceVariant = Color(0xFF2D3748),
-    onSurfaceVariant = Color(0xFFC4C6D0),
-    outline = Color(0xFF8E9099),
-    outlineVariant = Color(0xFF44474E)
-)
-
-private val BuiltInLight = lightColorScheme(
-    primary = Color(0xFF0B57D0),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF001C3A),
-    secondary = Color(0xFF535F73),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD6E0F0),
-    onSecondaryContainer = Color(0xFF101C2B),
-    tertiary = Color(0xFFFFA726),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFE0B2),
-    error = Color(0xFFFF4444),
-    onError = Color(0xFFFFFFFF),
-    background = Color(0xFFF0F4F9),
-    onBackground = Color(0xFF1A1C1E),
-    surface = Color(0xFFF0F4F9),
-    onSurface = Color(0xFF1A1C1E),
-    surfaceVariant = Color(0xFFE3EAF6),
-    onSurfaceVariant = Color(0xFF43474E),
-    outline = Color(0xFF73777F),
-    outlineVariant = Color(0xFFC3C6CF)
-)
+private fun MochiColorScheme.toMaterialScheme(): ColorScheme {
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        inversePrimary = inversePrimary,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = surfaceTint,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = inverseOnSurface,
+        error = error,
+        onError = onError,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        scrim = scrim,
+        surfaceBright = surfaceBright,
+        surfaceDim = surfaceDim,
+        surfaceContainerLowest = surfaceContainerLowest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest
+    )
+}
 
 // 只在主窗口记录触点和截取旧主题，桌面歌词浮窗仍单独使用 JianYinTheme。
 internal val LocalThemeReveal = staticCompositionLocalOf<MochiThemeRevealState?> { null }
@@ -151,7 +151,7 @@ fun JianYinTheme(content: @Composable () -> Unit) {
 
     // 平滑动画过渡种子色（歌曲切换时颜色渐变）
     val animatedSeed by animateColorAsState(
-        targetValue = targetSeed ?: if (darkTheme) BuiltInDark.primary else BuiltInLight.primary,
+        targetValue = targetSeed ?: DefaultKeyColor,
         animationSpec = tween(durationMillis = 600)
     )
 

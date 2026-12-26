@@ -421,7 +421,7 @@ fun MyMusicScreenV2(
                                 1 -> "壁纸取色"
                                 2 -> "专辑封面"
                                 3 -> "预设色"
-                                else -> "内置配色"
+                                else -> "Mochi 青绿"
                             },
                             lyricFontSize = "${lyricFontSize.roundToInt()}sp",
                             gradientBrightness = "${(gradientBrightnessMultiplier * 100).toInt()}%",

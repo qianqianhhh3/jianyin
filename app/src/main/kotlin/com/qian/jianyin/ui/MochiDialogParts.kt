@@ -178,7 +178,7 @@ internal fun MochiThemeDialog(
                             subtitle = if (themeSource == 3) {
                                 "当前：自选的内置色"
                             } else {
-                                "应用自带的一支配色，可再挑具体颜色"
+                                "默认使用 Mochi 青绿，也可选择下方的预设色"
                             },
                             selected = builtInSelected
                         ) { onSourceChange(0) }
